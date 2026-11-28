@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#06354b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Силуэтный сноуборд среди многослойных лесных гор. Игра для телефона с простым сенсорным управлением.">
+  <title>Тихий склон · Сноуборд</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="game" data-state="menu">
+  <canvas id="landscape" aria-label="Крупный силуэт сноубордиста на фоне четырёх лесистых горных хребтов">Сноуборд. Наклон: стрелки влево и вправо. Прыжок: пробел.</canvas>
+  <header class="topbar">
+    <div class="brand">ТИХИЙ СКЛОН</div>
+    <div class="hud" id="hud" hidden><span><strong id="distance">0</strong> м</span><span><strong id="score">0</strong> очков</span><span id="speed">25 км/ч</span></div>
+    <nav aria-label="Настройки игры">
+      <button class="utility" id="sound" type="button" aria-label="Включить звук" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><path id="sound-waves" d="m16 9 5 6m0-6-5 6"/></svg></button>
+      <button class="utility" id="fullscreen" type="button" aria-label="Полный экран"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+      <button class="utility" id="help" type="button" aria-label="Как играть">?</button>
+      <button class="utility" id="pause" type="button" aria-label="Пауза" hidden><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+    </nav>
+  </header>
+  <section class="menu" id="menu">
+    <p class="overline">СНОУБОРД · СВОБОДНЫЙ СПУСК</p><h1>Тихий склон</h1>
+    <p class="menu-copy">Скользи. Прыгай. Держи баланс.</p>
+    <label class="trail-label" for="trail">Маршрут</label>
+    <select id="trail" aria-label="Выбрать маршрут"><option value="forest">Хвойный лес</option><option value="ridge" disabled>Дальний хребет · 300 м</option><option value="pass" disabled>Ночной перевал · 700 м</option></select>
+    <p class="record-note" id="record-note">Лучший спуск: 0 м</p>
+    <div class="menu-actions"><button class="primary" id="start" type="button">Ехать</button><button class="secondary" id="menu-help" type="button">Управление</button></div>
+    <div class="sky-choices" aria-label="Освещение"><button data-sky="day" aria-pressed="true" type="button">День</button><button data-sky="sunset" aria-pressed="false" type="button">Закат</button><button data-sky="night" aria-pressed="false" type="button">Ночь</button></div>
+    <button class="install" id="install" type="button" hidden>Установить на телефон</button>
+  </section>
+  <p class="rotate-note">Для широкого обзора поверни телефон</p>
+  <div class="message" id="message" role="status" aria-live="polite" hidden></div>
+  <div class="trick" id="trick" aria-hidden="true"><strong></strong><span></span></div>
+  <div class="air-time" id="air-time" hidden>0.0 с</div>
+  <footer class="controls" id="controls" hidden aria-label="Управление сноубордистом">
+    <div class="lean-controls"><div class="button-row">
+      <button class="pad" id="lean-left" data-action="left" type="button" aria-label="Наклон влево" aria-pressed="false"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M30 20H10m8-9-9 9 9 9"/></svg></button>
+      <button class="pad" id="lean-right" data-action="right" type="button" aria-label="Наклон вправо" aria-pressed="false"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M10 20h20m-8-9 9 9-9 9"/></svg></button>
+    </div><span class="control-caption">Наклон <kbd>A / D</kbd></span></div>
+    <div class="jump-controls"><button class="pad jump-pad" id="jump" data-action="jump" type="button" aria-label="Прыжок по нажатию" aria-pressed="false"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M20 29V8m-9 10 9-11 9 11M8 33c6 4 18 4 24 0"/></svg></button><span class="control-caption">Прыжок <kbd>Пробел</kbd></span></div>
+  </footer>
+  <section class="overlay" id="pause-screen" hidden aria-labelledby="pause-title"><div class="sheet"><p class="overline">ПАУЗА</p><h2 id="pause-title">Продолжим спуск?</h2><button class="primary" id="resume" type="button">Продолжить</button><button class="secondary" id="restart-pause" type="button">Сначала</button><button class="text-button" id="menu-pause" type="button">Главное меню</button></div></section>
+  <section class="overlay" id="crash-screen" hidden aria-labelledby="crash-title"><div class="sheet"><p class="overline" id="record-label">ЕЩЁ ОДИН СПУСК</p><h2 id="crash-title">Попробуем ещё?</h2><p id="crash-reason">Приземляйся доской вдоль склона.</p><div class="result"><span><b id="result-distance">0</b> м</span><span><b id="result-score">0</b> очков</span></div><button class="primary" id="restart" type="button">Ехать снова</button><button class="text-button" id="menu-crash" type="button">Главное меню</button></div></section>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <button class="close" id="close-help" type="button" aria-label="Закрыть справку">×</button><h2 id="help-title">Всего три кнопки</h2>
+    <div class="help-item"><span>← &nbsp; →</span><p><b>Наклоняйся.</b> На снегу — переноси вес, в полёте — вращай доску. Отпусти кнопки, чтобы остановить вращение и мягко выровняться.</p></div>
+    <div class="help-item"><span>Прыжок</span><p><b>Нажми один раз.</b> Доска сразу оттолкнётся от снега. Заряжать или удерживать кнопку не нужно.</p></div>
+    <div class="help-item"><span>Посадка</span><p>Поверни доску вдоль склона перед касанием. За полёт и завершённое сальто получишь очки.</p></div>
+    <p class="help-extra">Оба наклона одновременно — торможение кантом.<br>Клавиатура: A/D или ←/→, пробел — прыжок, S — тормоз, Esc — пауза, R — сначала.</p>
+    <button class="primary" id="help-done" type="button">Понятно</button>
+  </dialog>
+  <div class="sr-only" id="announcer" aria-live="polite"></div>
+</main>
+<script type="module" src="game.js"></script>
+</body>
+</html>
