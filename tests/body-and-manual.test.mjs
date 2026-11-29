@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SnowPhysics} from '../physics.js';
+import {spinControl} from './helpers/driver.mjs';
 
-function flat(){const p=new SnowPhysics();p._height=()=>0;p.reset();return p;}
+function flat(){const p=new SnowPhysics({hazards:false});p._height=()=>0;p.reset();return p;}
 function advance(p,seconds,input={}){
   const events=[];for(let i=0;i<Math.round(seconds*240)&&!p.p.crashed;i++){p.update(1/240,input);events.push(...p.events);}return events;
 }
@@ -54,11 +55,10 @@ test('angle and impact alone cannot cause defeat when no body part touches snow'
 
 test('both double flip directions are achievable on a generated ramp and bank after landing',()=>{
   for(const direction of [-1,1]){
-    const p=new SnowPhysics({seed:214});while(p.p.x<32)p.update(1/240);
-    advance(p,.6,{jump:true});p.update(1/240);const start=p.p.angle;let release=false,landed=false;
+    const p=new SnowPhysics({hazards:false,seed:214});for(let ticks=0;ticks<2400&&p.p.x<32&&!p.p.crashed;ticks++)p.update(1/240);
+    advance(p,.6,{jump:true});p.update(1/240);const spin={origin:p.p.angle,direction,turns:2,completed:false};let landed=false;
     for(let i=0;i<1000&&!p.p.crashed;i++){
-      if((p.p.angle-start)*direction>12.65)release=true;
-      const before=p.score;p.update(1/240,release?{}:{lean:direction,jump:true});
+      const before=p.score;p.update(1/240,spinControl(p,spin));
       landed=p.events.some(e=>e.type==='land');
       if(landed)break;assert.equal(p.score,before);
     }

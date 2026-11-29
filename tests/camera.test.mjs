@@ -4,7 +4,7 @@ import {SnowPhysics} from '../physics.js';
 import {SnowScene} from '../scene.js';
 
 test('the camera keeps the snow in view during an ollie',()=>{
-  const p=new SnowPhysics({seed:214}),camera=new SnowScene(null);camera.resize(844,390,1);
+  const p=new SnowPhysics({hazards:false,seed:214}),camera=new SnowScene(null);camera.resize(844,390,1);
   camera.camera(1/60,p,'playing');p.update(1/120,{jumpPressed:true});
   for(let i=0;i<100;i++){
     p.update(1/120);camera.camera(1/120,p,'playing');

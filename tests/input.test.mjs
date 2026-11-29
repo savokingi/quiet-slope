@@ -34,7 +34,7 @@ test('pause reset clears held controls and queued taps', () => {
 test('separate taps in adjacent frames refresh the landing buffer', () => {
   const step = 1 / 240;
   const input = new BoardInput();
-  const physics = new SnowPhysics();
+  const physics = new SnowPhysics({hazards:false});
   function tap() {
     input.press(1, 'jump');
     input.release(1);
@@ -46,7 +46,7 @@ test('separate taps in adjacent frames refresh the landing buffer', () => {
 
   tap();
   assert.equal(physics.events[0].type, 'jump');
-  const probe = new SnowPhysics();
+  const probe = new SnowPhysics({hazards:false});
   probe.update(step, { jumpPressed: true });
   let landingStep = 1;
   while (!probe.p.grounded && landingStep < 360) {

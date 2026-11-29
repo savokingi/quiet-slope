@@ -6,7 +6,7 @@ import {SnowTerrain} from '../terrain.js';
 import {TrickScoring} from '../tricks.js';
 
 function flat(kind='packed'){
-  const p=new SnowPhysics();p._height=()=>0;
+  const p=new SnowPhysics({hazards:false});p._height=()=>0;
   p.snowAt=()=>({...SNOW_MATERIALS[kind],weights:{packed:Number(kind==='packed'),powder:Number(kind==='powder'),ice:Number(kind==='ice')}});
   p.reset();return p;
 }

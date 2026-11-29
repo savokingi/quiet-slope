@@ -1,6 +1,7 @@
 import { drawSnowSurface } from './snow-renderer.js';
 import { BOARD_GEOMETRY } from './physics.js';
 import { drawSnowboarder } from './rider.js';
+import { drawCourseObstacles } from './obstacles.js';
 
 const sceneMix = (a, b, t) => a + (b - a) * t;
 const sceneClamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -75,10 +76,11 @@ export class SnowScene {
   camera(dt, physics, state) {
     const p = physics.p, w = this.width, h = this.height, s = this.scale;
     const focusX = p.x;
-    const surface = physics.terrain(focusX), ahead = physics.terrain(focusX + 3);
-    const airborneLift = p.grounded ? 0 : sceneClamp(p.y - surface.y, -2.6, 0) * .15;
-    const focusY = surface.y + airborneLift + sceneClamp(ahead.y - surface.y, -.8, .8) * .18;
-    const anchor = state === 'menu' ? .53 : w < h ? .37 : .34;
+    const lookAhead=sceneClamp((Number(p.vx)||7)*.65,3,8);
+    const surface = physics.terrain(focusX), ahead = physics.terrain(focusX + lookAhead);
+    const airborneLift = p.grounded ? 0 : Math.max(-h*.13/s,Math.min(0,p.y-surface.y)*.3);
+    const focusY = surface.y + airborneLift + sceneClamp(ahead.y - surface.y, -1.5, 2) * .4;
+    const anchor = state === 'menu' ? .53 : .30;
     const screenGround = state === 'menu' ? .78 : w < h ? .69 : .73;
     const targetX = focusX - w * anchor / s, targetY = focusY - h * screenGround / s;
     if (!this.ready) { this.x = targetX; this.y = targetY; this.ready = true; }
@@ -110,6 +112,7 @@ export class SnowScene {
     this.drawWoodland(palette, route);
     this.drawGround(palette, physics);
     this.drawLight(palette, .12);
+    drawCourseObstacles(c,{items:physics.obstaclesBetween(this.x-2,this.x+this.width/this.scale+2),sx:x=>this.sx(x),sy:y=>this.sy(y),scale:this.scale,palette});
     this.drawSnow(palette);
     this.drawRider(palette, physics, clock);
     this.drawWeather(palette, clock, physics.time, state);

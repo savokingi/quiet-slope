@@ -1,6 +1,6 @@
 const PREFIX = 'quiet-slope:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'v6';
-const FILES = ['./','./index.html','./game.js','./scene.js','./snow.js','./snow-renderer.js','./rider.js','./rider-pose.js','./tricks.js','./terrain.js','./physics.js','./input.js','./audio.js','./styles.css','./manifest.webmanifest','./icons/icon.svg','./icons/icon-192.png','./icons/icon-512.png'];
+const CACHE = PREFIX + 'v7';
+const FILES = ['./','./index.html','./game.js','./scene.js','./snow.js','./snow-renderer.js','./rider.js','./rider-pose.js','./tricks.js','./collision.js','./obstacles.js','./terrain.js','./physics.js','./input.js','./audio.js','./styles.css','./manifest.webmanifest','./icons/icon.svg','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

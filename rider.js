@@ -1,39 +1,11 @@
 import { makeRiderPose } from './rider-pose.js';
 
-const riderClamp = (value, min, max) => Math.min(max, Math.max(min, value));
-const riderMix = (a, b, amount) => a + (b - a) * amount;
-
-function rgb(color, fallback) {
-  if (Array.isArray(color)) return color;
-  const hex = /^#([\da-f]{6})$/i.exec(color);
-  if (hex) return hex[1].match(/../g).map((channel) => parseInt(channel, 16));
-  const css = /^rgb\(\s*(\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)\s*\)$/.exec(color);
-  return css ? css.slice(1).map(Number) : fallback;
-}
-
-let cachedColors;
-let cachedInk;
-let cachedLight;
-
-function riderColors(ink, light) {
-  const lightKey = Array.isArray(light) ? light.join(',') : light;
-  if (ink === cachedInk && lightKey === cachedLight) return cachedColors;
-
-  const shadow = rgb(ink, [25, 24, 30]);
-  const reflected = rgb(light, [229, 162, 122]).map((value, index) =>
-    riderMix(value, [221, 172, 141][index], .58));
-  const tint = (amount) => `rgb(${shadow.map((value, index) =>
-    Math.round(riderClamp(amount < 0 ? value * (1 + amount) : riderMix(value, reflected[index], amount), 0, 255))
-  ).join(',')})`;
-
-  cachedInk = ink;
-  cachedLight = lightKey;
-  cachedColors = {
-    sole: tint(-.64), deep: tint(-.35), shadow: tint(-.13), ink: tint(0),
-    cloth: tint(.038), litCloth: tint(.078), leather: tint(.11),
-    seam: tint(.155), rim: tint(.24), edge: tint(.31), visor: tint(.38),
+function riderColors(ink) {
+  return {
+    sole: ink, deep: ink, shadow: ink, ink,
+    cloth: ink, litCloth: ink, leather: ink,
+    seam: ink, rim: ink, edge: ink, visor: ink,
   };
-  return cachedColors;
 }
 
 function section(start, end) {
@@ -387,7 +359,7 @@ export function drawSnowboarder(c, options) {
   const { boardGeometry, boardTop, hip, shoulder, head, headAngle, flutter,
     backAnkle, frontAnkle, backHip, frontHip, backKnee, frontKnee,
     backShoulder, frontShoulder, backWrist, frontWrist, backElbow, frontElbow } = pose;
-  const colors = riderColors(ink, light);
+  const colors = riderColors(ink);
 
   c.save();
   c.lineCap = 'round';
