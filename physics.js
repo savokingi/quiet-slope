@@ -1,23 +1,48 @@
 const STEP = 1 / 240;
 const GRAVITY = 13;
-const JUMP_SPEED = 8.25;
+const JUMP_SPEED = 5.5;
 const JUMP_BUFFER = 0.15;
-const BOARD_CLEARANCE = 0.12;
+const BOARD_LENGTH = 1.85;
+const BOARD_THICKNESS = 0.075;
+const BOARD_BOTTOM = 0.04;
+const BOARD_RADIUS = BOARD_THICKNESS / 2;
+export const BOARD_GEOMETRY = Object.freeze({
+  halfLength: BOARD_LENGTH / 2,
+  baseHalfLength: 0.725,
+  baseY: BOARD_BOTTOM,
+  thickness: BOARD_THICKNESS,
+  baseCenterY: BOARD_BOTTOM - BOARD_RADIUS,
+  tipCenterX: BOARD_LENGTH / 2 - BOARD_RADIUS,
+  tipCenterY: -0.09,
+  tipControlX: 0.855,
+});
+
+const { baseHalfLength, baseCenterY, tipCenterX, tipCenterY, tipControlX } = BOARD_GEOMETRY;
+const boardTips = [0.25, 0.5, 0.75, 1].map((t) => [
+  (1 - t) ** 2 * baseHalfLength + 2 * (1 - t) * t * tipControlX + t ** 2 * tipCenterX,
+  baseCenterY + t ** 2 * (tipCenterY - baseCenterY),
+]);
+const BOARD_PROFILE = [
+  ...boardTips.map(([x, y]) => [-x, y]),
+  ...Array.from({ length: 13 }, (_, index) => [(index / 6 - 1) * baseHalfLength, baseCenterY]),
+  ...boardTips,
+];
+const CONTACT_MARGIN = 0.004;
 const TURN = 2 * Math.PI;
 
 const PROFILES = {
   forest: {
-    startSpeed: 7, maxSpeed: 10.5, drag: 0.035, grade: 0.12,
+    startSpeed: 7, maxSpeed: 10.5, drag: 0.012, grade: 0.22,
     openingWave: [0.5, 16], waves: [[2.8, 24], [0.56, 11]],
     rampSpacing: 46, rampStart: 32, rampWidth: 5.1, rampHeight: 1.55,
   },
   ridge: {
-    startSpeed: 7.3, maxSpeed: 11.2, drag: 0.033, grade: 0.13,
+    startSpeed: 7.3, maxSpeed: 11.2, drag: 0.011, grade: 0.24,
     openingWave: [0.92, 20], waves: [[4.3, 30], [0.95, 13]],
     rampSpacing: 52, rampStart: 35, rampWidth: 5.8, rampHeight: 1.88,
   },
   pass: {
-    startSpeed: 7.9, maxSpeed: 12, drag: 0.029, grade: 0.15,
+    startSpeed: 7.9, maxSpeed: 12, drag: 0.010, grade: 0.26,
     openingWave: [0.92, 26], waves: [[3.6, 34], [1.1, 10]],
     rampSpacing: 58, rampStart: 39, rampWidth: 6.5, rampHeight: 2.24,
   },
@@ -60,7 +85,7 @@ export class SnowPhysics {
     const start = this.terrain(0);
     this.p = {
       x: 0,
-      y: start.y - BOARD_CLEARANCE,
+      y: this.supportY(0, start.angle),
       vx: this._profile.startSpeed,
       vy: this._profile.startSpeed * start.slope,
       angle: start.angle,
@@ -78,11 +103,19 @@ export class SnowPhysics {
     this.events = [];
     this.time = 0;
     this._remainder = 0;
-    this._jumpHeld = false;
-    this._bufferedJump = 0;
+    this.clearInput();
     this._contactGrace = 0;
     this._launchAngle = start.angle;
     this._maxRotation = 0;
+  }
+
+  clearInput() {
+    this._jumpHeld = false;
+    this._bufferedJump = 0;
+  }
+
+  get grade() {
+    return this._profile.grade;
   }
 
   _ramp(x) {
@@ -119,6 +152,26 @@ export class SnowPhysics {
     return { y, slope, angle: Math.atan(slope), kind: ramp.kind };
   }
 
+  // The same origin and base dimensions as the rendered board.
+  supportY(x, angle) {
+    const cosine = Math.cos(angle);
+    const sine = Math.sin(angle);
+    const radiusX = BOARD_RADIUS * 0.6;
+    const radiusY = BOARD_RADIUS * 0.8;
+    let y = Infinity;
+    for (const [along, down] of BOARD_PROFILE) {
+      const sampleX = x + along * cosine - down * sine;
+      const sampleY = along * sine + down * cosine;
+      const snowY = Math.min(
+        this._height(sampleX) - BOARD_RADIUS,
+        this._height(sampleX - radiusX) - radiusY,
+        this._height(sampleX + radiusX) - radiusY,
+      );
+      y = Math.min(y, snowY - sampleY);
+    }
+    return y - CONTACT_MARGIN;
+  }
+
   update(dt, input = {}) {
     this.events = [];
     if (!(dt > 0) || !Number.isFinite(dt) || this.p.crashed) return;
@@ -144,7 +197,7 @@ export class SnowPhysics {
       const surface = this.terrain(p.x);
       if (this._bufferedJump > 0) {
         this._bufferedJump = 0;
-        p.vx = clamp(p.vx + Math.sin(surface.angle) * JUMP_SPEED * 0.32, 1.8, this._profile.maxSpeed);
+        p.vx = clamp(p.vx + Math.sin(surface.angle) * JUMP_SPEED * 0.12, -this._profile.maxSpeed, this._profile.maxSpeed);
         p.vy = p.vx * surface.slope - JUMP_SPEED;
         p.angularVelocity *= 0.32;
         p.crouch = Math.max(p.crouch, 0.42);
@@ -154,7 +207,7 @@ export class SnowPhysics {
         this._moveOnSnow(dt, surface, lean, brake);
       }
     }
-    if (!p.grounded) this._moveInAir(dt, lean);
+    if (!p.grounded) this._moveInAir(dt, lean, brake);
     this._bufferedJump = Math.max(0, this._bufferedJump - dt);
     this.distance = Math.max(this.distance, p.x);
   }
@@ -162,35 +215,37 @@ export class SnowPhysics {
   _moveOnSnow(dt, surface, lean, brake) {
     const p = this.p;
     const speed = p.vx;
-    const drag = this._profile.drag * speed * speed;
-    const braking = brake ? 1.6 + speed * 0.92 : 0;
-    const glide = brake ? 0 : Math.max(0, 5.6 - speed) * 3.2;
-    const acceleration = 0.85 + GRAVITY * surface.slope / (1 + surface.slope ** 2)
-      + 1.05 * lean - drag - braking + glide;
-    const nextSpeed = clamp(speed + acceleration * dt, 2.2, this._profile.maxSpeed);
+    const slopeForce = GRAVITY * surface.slope / (1 + surface.slope ** 2);
+    const resistance = 0.12 + this._profile.drag * speed * speed;
+    const braking = brake ? 3.8 + Math.abs(speed) * 0.18 : 0;
+    const direction = Math.abs(speed) > 0.01 ? Math.sign(speed) : Math.sign(slopeForce);
+    let acceleration = slopeForce - direction * (resistance + braking);
+    if (Math.abs(speed) < 0.04 && Math.abs(slopeForce) <= resistance + braking) acceleration = -speed / dt;
+    let nextSpeed = clamp(speed + acceleration * dt, -this._profile.maxSpeed, this._profile.maxSpeed);
+    if (speed * nextSpeed < 0 && Math.abs(slopeForce) <= resistance + braking) nextSpeed = 0;
     const nextX = p.x + (speed + nextSpeed) * 0.5 * dt;
     const nextSurface = this.terrain(nextX);
-    const curvature = (nextSurface.slope - surface.slope) / (nextX - p.x);
+    const curvature = nextX === p.x ? 0 : (nextSurface.slope - surface.slope) / (nextX - p.x);
     // A crest launches the rider only when the ballistic path clears the next part of the slope.
     if (!brake && this._contactGrace === 0 && surface.kind === 'ramp'
-      && curvature * speed * speed > GRAVITY + 2.5) {
-      const lookAhead = 0.24;
-      const future = this.terrain(p.x + speed * lookAhead);
-      const projectedY = surface.y + p.vy * lookAhead + 0.5 * GRAVITY * lookAhead ** 2;
-      if (future.y - projectedY > 0.12) {
-        this._takeOff();
-        return;
-      }
+      && curvature * speed * speed > GRAVITY + 2.5 && this._clearsCrest(lean)) {
+      this._takeOff();
+      return;
     }
 
+    const targetX = nextX + nextSpeed * 0.065;
+    const chord = Math.atan2(
+      this._height(targetX + baseHalfLength) - this._height(targetX - baseHalfLength),
+      baseHalfLength * 2,
+    );
+    const angularError = wrapAngle(chord + 0.035 * lean - p.angle);
+    p.angularVelocity += (121 * angularError - 22 * p.angularVelocity) * dt;
+    p.angle += p.angularVelocity * dt;
+    const nextY = this.supportY(nextX, p.angle);
+    p.vy = (nextY - p.y) / dt;
     p.x = nextX;
-    p.y = nextSurface.y - BOARD_CLEARANCE;
+    p.y = nextY;
     p.vx = nextSpeed;
-    p.vy = nextSpeed * nextSurface.slope;
-    const weightShift = 0.16 * lean - 0.045 * p.crouch;
-    const angularError = wrapAngle(nextSurface.angle + weightShift - p.angle);
-    p.angularVelocity += (144 * angularError - 24 * p.angularVelocity) * dt;
-    p.angle = wrapAngle(p.angle + p.angularVelocity * dt);
   }
 
   _takeOff() {
@@ -200,28 +255,65 @@ export class SnowPhysics {
     this.airTime = 0;
   }
 
-  _moveInAir(dt, lean) {
+  _clearsCrest(lean) {
+    const p = this.p;
+    let angle = p.angle;
+    let angularVelocity = p.angularVelocity;
+    for (let tick = 1; tick <= 60; tick++) {
+      const time = tick * STEP;
+      angularVelocity = this._airAngularVelocity(STEP, p.x + p.vx * (time - STEP), angle, angularVelocity, lean);
+      angle += angularVelocity * STEP;
+      const projectedY = p.y + p.vy * time + 0.5 * GRAVITY * time ** 2;
+      const clearance = this.supportY(p.x + p.vx * time, angle) - projectedY;
+      if (clearance <= (tick === 60 ? 0.12 : 0)) return false;
+    }
+    return true;
+  }
+
+  _airAngularVelocity(dt, x, angle, velocity, lean) {
+    const landingSurface = this.terrain(x + this.p.vx * 0.22);
+    const angleError = wrapAngle(landingSurface.angle - angle);
+    const assist = 1 - Math.abs(lean);
+    // A released lean actively stabilises the rider; angular momentum is damped continuously.
+    const acceleration = lean * 12 + assist * angleError * 22 - velocity * (0.55 + assist * 8.8);
+    return clamp(velocity + acceleration * dt, -7.25, 7.25);
+  }
+
+  _moveInAir(dt, lean, brake) {
     const p = this.p;
     const nextX = p.x + p.vx * dt;
-    const surface = this.terrain(nextX);
     const nextY = p.y + p.vy * dt + 0.5 * GRAVITY * dt * dt;
-    const landingSurface = this.terrain(p.x + p.vx * 0.22);
-    const angleError = wrapAngle(landingSurface.angle - p.angle);
-    const assist = 1 - Math.abs(lean);
-    const angularAcceleration = lean * 12 + assist * angleError * 12.5
-      - p.angularVelocity * (0.55 + assist * 5.8);
-    p.angularVelocity = clamp(p.angularVelocity + angularAcceleration * dt, -7.25, 7.25);
-    p.angle += p.angularVelocity * dt;
-    this.airTime += dt;
+    const angularVelocity = this._airAngularVelocity(dt, p.x, p.angle, p.angularVelocity, lean);
+    const nextAngle = p.angle + angularVelocity * dt;
+    let elapsed = dt;
+    const contact = nextY >= this.supportY(nextX, nextAngle);
+    if (contact) {
+      // Resolve the point of first contact inside the step to avoid correcting penetration.
+      let low = 0;
+      let high = dt;
+      for (let iteration = 0; iteration < 8; iteration++) {
+        const mid = (low + high) * 0.5;
+        const height = p.y + p.vy * mid + 0.5 * GRAVITY * mid ** 2;
+        if (height >= this.supportY(p.x + p.vx * mid, p.angle + angularVelocity * mid)) high = mid;
+        else low = mid;
+      }
+      elapsed = high;
+    }
+
+    p.x += p.vx * elapsed;
+    p.y += p.vy * elapsed + 0.5 * GRAVITY * elapsed ** 2;
+    p.vy += GRAVITY * elapsed;
+    p.angle += angularVelocity * elapsed;
+    p.angularVelocity = angularVelocity;
+    this.airTime += elapsed;
     this._maxRotation = Math.max(this._maxRotation, Math.abs(p.angle - this._launchAngle));
 
-    p.x = nextX;
-    p.y = nextY;
-    p.vy += GRAVITY * dt;
-    const towardSurface = p.vy - p.vx * surface.slope;
-    if (p.y >= surface.y - BOARD_CLEARANCE && towardSurface >= -0.02) {
-      const impact = Math.max(0, towardSurface * Math.cos(surface.angle));
+    if (contact) {
+      const surface = this.terrain(p.x);
+      const impact = Math.max(0, (p.vy - p.vx * surface.slope) * Math.cos(surface.angle));
       this._land(surface, impact);
+      const remaining = dt - elapsed;
+      if (remaining > 0 && p.grounded) this._moveOnSnow(remaining, surface, lean, brake);
     }
   }
 
@@ -229,21 +321,21 @@ export class SnowPhysics {
     const p = this.p;
     const error = Math.abs(wrapAngle(p.angle - surface.angle));
     const beginner = this.time < 6;
-    p.y = surface.y - BOARD_CLEARANCE;
-    if ((error > (beginner ? 2.25 : 1.55) && impact > (beginner ? 7 : 4.5)) || impact > 16) {
+    p.y = this.supportY(p.x, p.angle);
+    if ((error > (beginner ? 1.5 : 1.25) && impact > 3) || impact > 16) {
+      const { vx, vy } = p;
       p.crashed = true;
       p.crashReason = impact > 16 ? 'Слишком жёсткое приземление' : 'Доска под углом к склону';
       p.vx = 0;
       p.vy = 0;
       p.angularVelocity = 0;
-      this.events.push({ type: 'crash', text: p.crashReason, impact });
+      this.events.push({ type: 'crash', text: p.crashReason, impact, vx, vy });
       return;
     }
 
     const airtime = this.airTime;
     p.grounded = true;
-    p.angle = wrapAngle(surface.angle + wrapAngle(p.angle - surface.angle) * 0.46);
-    p.angularVelocity *= 0.26;
+    p.angularVelocity *= 0.13;
     p.crouch = Math.max(p.crouch, clamp(0.34 + impact * 0.06, 0.34, 0.88));
     p.vx *= 1 - clamp(error * 0.13 + Math.max(0, impact - 8) * 0.022, 0, 0.32);
     p.vy = p.vx * surface.slope;
@@ -253,7 +345,7 @@ export class SnowPhysics {
     if (airtime <= 0.14) return;
     this.events.push({ type: 'land', impact });
     const airtimePoints = Math.round(airtime * 28);
-    const flips = Math.floor((this._maxRotation + 0.34) / TURN);
+    const flips = Math.floor(this._maxRotation / TURN);
     const points = airtimePoints + flips * 180;
     this.comboLabel = flips ? 'Сальто' : 'Полёт';
     this.score += points;

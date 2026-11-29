@@ -15,7 +15,7 @@
 </head>
 <body>
 <main id="game" data-state="menu">
-  <canvas id="landscape" aria-label="Крупный силуэт сноубордиста на фоне четырёх лесистых горных хребтов">Сноуборд. Наклон: стрелки влево и вправо. Прыжок: пробел.</canvas>
+  <canvas id="landscape" aria-label="Крупный силуэт сноубордиста на фоне пяти планов горного леса">Сноуборд. Наклон: стрелки влево и вправо. Прыжок: пробел.</canvas>
   <header class="topbar">
     <div class="brand">ТИХИЙ СКЛОН</div>
     <div class="hud" id="hud" hidden><span><strong id="distance">0</strong> м</span><span><strong id="score">0</strong> очков</span><span id="speed">25 км/ч</span></div>
@@ -33,7 +33,7 @@
     <select id="trail" aria-label="Выбрать маршрут"><option value="forest">Хвойный лес</option><option value="ridge" disabled>Дальний хребет · 300 м</option><option value="pass" disabled>Ночной перевал · 700 м</option></select>
     <p class="record-note" id="record-note">Лучший спуск: 0 м</p>
     <div class="menu-actions"><button class="primary" id="start" type="button">Ехать</button><button class="secondary" id="menu-help" type="button">Управление</button></div>
-    <div class="sky-choices" aria-label="Освещение"><button data-sky="day" aria-pressed="true" type="button">День</button><button data-sky="sunset" aria-pressed="false" type="button">Закат</button><button data-sky="night" aria-pressed="false" type="button">Ночь</button></div>
+    <div class="sky-choices" aria-label="Освещение"><button data-sky="day" aria-pressed="false" type="button">День</button><button data-sky="sunset" aria-pressed="true" type="button">Закат</button><button data-sky="night" aria-pressed="false" type="button">Ночь</button></div>
     <button class="install" id="install" type="button" hidden>Установить на телефон</button>
   </section>
   <p class="rotate-note">Для широкого обзора поверни телефон</p>
@@ -53,7 +53,7 @@
     <button class="close" id="close-help" type="button" aria-label="Закрыть справку">×</button><h2 id="help-title">Всего три кнопки</h2>
     <div class="help-item"><span>← &nbsp; →</span><p><b>Наклоняйся.</b> На снегу — переноси вес, в полёте — вращай доску. Отпусти кнопки, чтобы остановить вращение и мягко выровняться.</p></div>
     <div class="help-item"><span>Прыжок</span><p><b>Нажми один раз.</b> Доска сразу оттолкнётся от снега. Заряжать или удерживать кнопку не нужно.</p></div>
-    <div class="help-item"><span>Посадка</span><p>Поверни доску вдоль склона перед касанием. За полёт и завершённое сальто получишь очки.</p></div>
+    <div class="help-item"><span>Посадка</span><p>Поверни доску вдоль склона перед касанием. Для сальто нужен вылет с трамплина. За полёт и завершённое сальто получишь очки.</p></div>
     <p class="help-extra">Оба наклона одновременно — торможение кантом.<br>Клавиатура: A/D или ←/→, пробел — прыжок, S — тормоз, Esc — пауза, R — сначала.</p>
     <button class="primary" id="help-done" type="button">Понятно</button>
   </dialog>

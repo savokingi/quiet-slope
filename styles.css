@@ -70,3 +70,24 @@ dialog{color:#f3fcff;border:1px solid #a4cfdf40;border-radius:12px;background:#0
 }
 @media(max-width:360px){.brand{max-width:70px;line-height:1.5}.menu{top:18%}h1{font-size:38px}.pad{width:61px;height:64px}.jump-pad{width:74px;height:74px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Keep the mobile ride view as quiet as the video reference. */
+[data-state=menu]::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,#16162655,transparent 70%)}
+.menu{color:#fff4e2;text-shadow:0 1px 9px #20182255}
+#trail{color:#17364a;background-color:#e9f4e8df;text-shadow:none}
+[data-state=playing] .brand,[data-state=crashed] .brand{visibility:hidden}
+[data-state=playing] nav .utility:not(#pause){display:none}
+[data-state=playing] nav{position:absolute;left:0;top:0}
+[data-state=playing] #pause{background:transparent;color:#fff8ed}
+.hud{left:auto;right:0;top:0;flex-direction:column;align-items:flex-end;gap:4px;color:#fff8eb;text-shadow:0 1px 5px #30212480}
+.hud strong{font-size:23px}#speed{font-size:13px;opacity:.72}
+.pad{border-radius:50%;width:78px;height:78px;background:#fff8e308;border-color:#fff6df99;box-shadow:none}
+.lean-controls .pad:first-child{transform:translateY(-20px)}
+.control-caption{color:#fff8e9b0;text-shadow:0 1px 4px #121b28}
+.message,.trick,.air-time{color:#fff7e5;text-shadow:0 1px 5px #35242b88}
+.air-time{top:115px}
+#crash-screen{background:linear-gradient(0deg,#191620b0,transparent 90%);align-items:end;padding-bottom:max(28px,env(safe-area-inset-bottom))}
+#crash-screen h2{font-size:26px;margin-bottom:12px}#crash-screen .overline{display:none}
+#crash-screen .result{margin:12px 0}#crash-screen .sheet>p{font-size:14px}
+@media(max-width:600px){.pad{width:66px;height:66px}.jump-pad{width:80px;height:80px}.hud{top:0;gap:3px}.hud strong{font-size:19px}.air-time{top:109px}.topbar{gap:8px}}
+@media(orientation:landscape) and (max-height:530px){.pad{width:67px;height:67px}.jump-pad{width:75px;height:75px}.hud{top:0}.air-time{top:101px}.message{top:17%}#crash-screen .sheet>p{margin:6px 0}#crash-screen .result{display:none}#crash-screen h2{font-size:23px;margin-bottom:8px}}

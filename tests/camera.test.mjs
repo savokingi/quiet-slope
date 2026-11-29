@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {SnowPhysics} from '../physics.js';
+import {SnowScene} from '../scene.js';
+
+test('the camera keeps the snow in view during an ollie',()=>{
+  const p=new SnowPhysics({seed:214}),camera=new SnowScene(null);camera.resize(844,390,1);
+  camera.camera(1/60,p,'playing');p.update(1/120,{jumpPressed:true});
+  for(let i=0;i<100;i++){
+    p.update(1/120);camera.camera(1/120,p,'playing');
+    const snow=camera.sy(p.terrain(p.p.x).y),board=camera.sy(p.p.y);
+    assert.ok(snow>390*.56&&snow<390*.88,'jump must not push the landing area out of frame');
+    assert.ok(board>70&&board<390*.88,'rider must remain visible');
+  }
+});
+
+test('vertical parallax removes the long descent trend instead of sending the forest off screen',()=>{
+  const p={grade:.22,p:{x:0,y:0,grounded:true},terrain(x){return{y:this.grade*x,slope:this.grade};}};
+  const camera=new SnowScene(null);camera.resize(1280,590,1);
+  for(let i=0;i<3600;i++){p.p.x=i/6;p.p.y=p.grade*p.p.x;camera.camera(1/60,p,'playing');assert.ok(Math.abs(camera.elevation)<2);}
+  assert.ok(Math.abs(camera.sy(p.p.y)-590*.73)<60);
+});

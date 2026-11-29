@@ -1,9 +1,9 @@
 {
   "name": "quiet-slope",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "Atmospheric silhouette snowboard game",
-  "scripts": { "start": "node serve.mjs", "build": "node make-icons.mjs && node build.mjs", "test": "node --test tests/*.test.mjs", "check": "node --check game.js && node --check physics.js && node --check input.js && node --check audio.js && node --check sw.js" },
+  "scripts": { "start": "node serve.mjs", "build": "node make-icons.mjs && node build.mjs", "test": "node --test tests/*.test.mjs", "check": "node --check game.js && node --check scene.js && node --check physics.js && node --check input.js && node --check audio.js && node --check sw.js" },
   "engines": { "node": ">=20" }
 }

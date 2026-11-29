@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SnowPhysics } from '../physics.js';
+import { BOARD_GEOMETRY, SnowPhysics } from '../physics.js';
 
 function advance(physics, seconds, input, hz = 120) {
   const events = [];
@@ -12,6 +12,37 @@ function advance(physics, seconds, input, hz = 120) {
 }
 
 const types = (events) => events.map((event) => event.type);
+
+function boardPenetration(physics) {
+  const { p } = physics;
+  const { baseCenterY, baseHalfLength, tipCenterX, tipCenterY, tipControlX, thickness } = BOARD_GEOMETRY;
+  const base = Array.from({ length: 25 }, (_, index) => [(index / 12 - 1) * baseHalfLength, baseCenterY]);
+  for (const direction of [-1, 1]) {
+    for (let segment = 1; segment <= 8; segment++) {
+      const t = segment / 8;
+      const x = (1 - t) ** 2 * baseHalfLength + 2 * (1 - t) * t * tipControlX + t ** 2 * tipCenterX;
+      const y = baseCenterY + t ** 2 * (tipCenterY - baseCenterY);
+      base.push([direction * x, y]);
+    }
+  }
+  let penetration = -Infinity;
+  for (const [x, y] of base) {
+    const centerX = p.x + x * Math.cos(p.angle) - y * Math.sin(p.angle);
+    const centerY = p.y + x * Math.sin(p.angle) + y * Math.cos(p.angle);
+    for (const offset of [-0.8, -0.45, 0, 0.45, 0.8]) {
+      const sampleX = centerX + offset * thickness / 2;
+      const sampleY = centerY + Math.sqrt(1 - offset ** 2) * thickness / 2;
+      penetration = Math.max(penetration, sampleY - physics.terrain(sampleX).y);
+    }
+  }
+  return penetration;
+}
+
+function assertBoardOnSnow(physics) {
+  const penetration = boardPenetration(physics);
+  assert.ok(penetration < 0.001, `board penetrated by ${penetration} m`);
+  assert.ok(penetration > -0.008, `board floated by ${-penetration} m`);
+}
 
 test('terrain is continuous, seeded, and has distinct, well-spaced ramps', () => {
   const first = new SnowPhysics({ seed: 'ridge' });
@@ -41,6 +72,7 @@ test('terrain is continuous, seeded, and has distinct, well-spaced ramps', () =>
 test('route profiles change heights, slopes, and ramp shapes for the same seed', () => {
   const profiles = ['forest', 'ridge', 'pass'];
   const routes = profiles.map((profile) => new SnowPhysics({ seed: 123, profile }));
+  assert.deepEqual(routes.map((route) => route.grade), [0.22, 0.24, 0.26]);
   const summaries = routes.map((route) => {
     const samples = Array.from({ length: 360 }, (_, index) => route.terrain(index * 0.25));
     return {
@@ -81,6 +113,7 @@ test('all routes support reproducible minute-long descents with and without jump
         }
         assert.ok(route.p.vx <= limit);
         assert.equal(route.p.crashed, false);
+        if (route.p.grounded && (i % 31 === 0 || !grounded)) assertBoardOnSnow(route);
         if (!useJump && grounded && !route.p.grounded) naturalLaunches++;
         jumpEvents += route.events.filter((event) => event.type === 'jump').length;
         assert.deepEqual(route.events, repeat.events);
@@ -108,9 +141,9 @@ test('all routes support reproducible minute-long descents with and without jump
   }
 });
 
-test('a long neutral descent remains stable with meaningful ramp airtime', () => {
-  for (const seed of [42, 1, 'ridge']) {
-    const physics = new SnowPhysics({ seed });
+test('a long neutral descent supports the whole board and leaves the snow only for meaningful ramp airtime', () => {
+  for (const [seed, profile] of [[214, 'forest'], [581, 'ridge'], [902, 'pass']]) {
+    const physics = new SnowPhysics({ seed, profile });
     let takeoffs = 0;
     let landings = 0;
     for (let frame = 0; frame < 60 * 90; frame++) {
@@ -120,18 +153,18 @@ test('a long neutral descent remains stable with meaningful ramp airtime', () =>
       for (const value of [p.x, p.y, p.vx, p.vy, p.angle, p.angularVelocity]) {
         assert.ok(Number.isFinite(value));
       }
-      assert.ok(p.vx >= 0 && p.vx <= 10.5);
+      assert.ok(p.vx >= 0 && p.vx <= 12);
       assert.ok(p.x > x);
       assert.equal(p.crashed, false);
       if (p.grounded) {
-        assert.ok(Math.abs(p.y - physics.terrain(p.x).y + 0.12) < 1e-9);
+        if (frame % 23 === 0 || !grounded) assertBoardOnSnow(physics);
       } else if (grounded) {
         takeoffs++;
         assert.equal(physics.terrain(x).kind, 'ramp');
       }
       landings += physics.events.filter((event) => event.type === 'land').length;
     }
-    assert.ok(physics.distance > 550 && physics.distance < 850);
+    assert.ok(physics.distance > 550 && physics.distance <= 12 * 90);
     assert.ok(landings > 0);
     assert.equal(takeoffs, landings + Number(!physics.p.grounded));
     assert.equal(physics.p.x, physics.distance);
@@ -173,120 +206,92 @@ test('braking reduces speed and crouches without a speed snap on release', () =>
   assert.ok(braked.p.vx > speed && braked.p.vx < speed + 0.2);
 });
 
-test('a substep-length tap launches once and lands with automatic leg compression', () => {
-  const physics = new SnowPhysics();
-  physics.update(1 / 480, { jump: true });
-  assert.deepEqual(physics.events, []);
-  assert.equal(physics.p.grounded, true);
-
-  physics.update(1 / 480, { jump: false });
-  assert.deepEqual(types(physics.events), ['jump']);
-  assert.equal(physics.p.grounded, false);
-  assert.ok(physics.p.vy < -6.5);
-  assert.equal(physics.jumpCharge, 0);
-
-  let events = [];
-  while (!physics.p.grounded && physics.time < 1.5) {
-    physics.update(1 / 120);
-    events.push(...physics.events);
+function flatPhysics(){
+  const p=new SnowPhysics();p._height=()=>0;p.reset();return p;
+}
+function untilLanding(p,inputForFrame=()=>({}),limit=600){
+  const events=[];
+  for(let i=0;i<limit&&!p.p.crashed;i++){
+    p.update(1/240,inputForFrame(i));events.push(...p.events);
+    if(p.events.some(e=>e.type==='land'))break;
   }
-  assert.ok(physics.time > 1.15 && physics.time < 1.35);
-  assert.deepEqual(types(events), ['land', 'trick']);
-  assert.equal(physics.airTime, 0);
-  assert.ok(physics.p.crouch > 0.7);
-  assert.equal(physics.score, events[1].points);
-  assert.equal(physics.comboLabel, 'Полёт');
-  advance(physics, 0.3);
-  assert.ok(physics.p.crouch < 0.09);
+  return events;
+}
+function atRamp(){
+  const p=new SnowPhysics({seed:214});while(p.p.x<26.5)p.update(1/120);
+  assert.equal(p.p.grounded,true);return p;
+}
+
+test('a substep tap produces a modest ollie, one landing, and leg compression',()=>{
+  const p=flatPhysics(),originY=p.p.y;
+  p.update(1/480,{jumpPressed:true});assert.deepEqual(p.events,[]);
+  p.update(1/480);assert.deepEqual(types(p.events),['jump']);
+  assert.equal(p.p.grounded,false);assert.ok(p.p.vy < -5.4 && p.p.vy > -5.6);
+  let apex=p.p.y;const events=[];
+  for(let i=0;i<300&&!p.p.grounded;i++){p.update(1/240);apex=Math.min(apex,p.p.y);events.push(...p.events);}
+  assert.deepEqual(types(events),['land','trick']);
+  assert.ok(originY-apex>.95&&originY-apex<1.25,'flat ollie should not launch several metres');
+  assert.ok(p.time>.8&&p.time<.9);assert.ok(p.p.crouch>.6);assertBoardOnSnow(p);
+  advance(p,.4);assert.ok(p.p.crouch<.04);
 });
 
-test('holding jump does not repeat and a new tap near landing survives the buffer', () => {
-  const held = new SnowPhysics();
-  assert.deepEqual(types(advance(held, 2.6, { jump: true })), ['jump', 'land', 'trick']);
-  assert.equal(held.p.grounded, true);
-  held.update(1 / 120);
-  held.update(1 / 120, { jump: true });
-  assert.deepEqual(types(held.events), ['jump']);
-
-  const buffered = new SnowPhysics();
-  buffered.update(1 / 120, { jump: true });
-  advance(buffered, 1.15);
-  assert.equal(buffered.p.grounded, false);
-  buffered.update(1 / 120, { jump: true });
-  assert.deepEqual(buffered.events, []);
-  assert.deepEqual(types(advance(buffered, 0.24)), ['land', 'trick', 'jump']);
-  assert.equal(buffered.p.grounded, false);
-
-  const singleFrame = new SnowPhysics();
-  singleFrame.update(1 / 120, { jump: true });
-  advance(singleFrame, 1.15);
-  singleFrame.update(0.125, { jump: true });
-  assert.deepEqual(types(singleFrame.events), ['land', 'trick', 'jump']);
-
-  const early = new SnowPhysics();
-  early.update(1 / 120, { jump: true });
-  advance(early, 0.5);
-  early.update(1 / 120, { jump: true });
-  assert.deepEqual(types(advance(early, 1)), ['land', 'trick']);
-  assert.equal(early.p.grounded, true);
+test('holding jump does not repeat; a fresh tap in the landing window is buffered',()=>{
+  const held=flatPhysics();assert.deepEqual(types(advance(held,1.8,{jump:true})),['jump','land','trick']);
+  const p=flatPhysics();p.update(1/120,{jumpPressed:true});advance(p,.75);
+  assert.equal(p.p.grounded,false);p.update(1/120,{jumpPressed:true});
+  assert.deepEqual(types(advance(p,.2)),['land','trick','jump']);
+  assert.equal(p.p.grounded,false);
+  const early=flatPhysics();early.update(1/120,{jumpPressed:true});advance(early,.3);early.update(1/120,{jumpPressed:true});
+  assert.deepEqual(types(advance(early,.7)),['land','trick']);assert.equal(early.p.grounded,true);
 });
 
-test('jump events survive simultaneous changes of lean across substeps', () => {
-  const physics = new SnowPhysics();
-  advance(physics, 0.25, { lean: -1 });
-  const startingAngle = physics.p.angle;
-  physics.update(1 / 480, { lean: 1, jumpPressed: true });
-  assert.deepEqual(physics.events, []);
-  physics.update(1 / 30, { lean: 1 });
-
-  assert.deepEqual(types(physics.events), ['jump']);
-  assert.equal(physics.p.grounded, false);
-  assert.ok(physics.p.angle > startingAngle);
-  assert.ok(physics.p.angularVelocity > 0);
-  physics.update(1 / 120, { lean: -1 });
-  assert.deepEqual(physics.events, []);
-});
-
-test('lean rotates the board at a controllable rate and release levels it before landing', () => {
-  const left = new SnowPhysics();
-  const right = new SnowPhysics();
-  for (const [physics, lean] of [[left, -1], [right, 1]]) {
-    physics.update(1 / 120, { jump: true, lean });
-    advance(physics, 0.38, { lean });
-    assert.ok(physics.p.angularVelocity * lean > 2.5);
-    assert.ok(Math.abs(physics.p.angularVelocity) < 5);
-    const error = Math.abs(physics.p.angle - physics.terrain(physics.p.x).angle);
-    advance(physics, 0.72);
-    assert.equal(physics.p.grounded, false);
-    assert.ok(Math.abs(physics.p.angle - physics.terrain(physics.p.x).angle) < error);
-    assert.deepEqual(types(advance(physics, 0.3)), ['land', 'trick']);
-    assert.equal(physics.p.crashed, false);
+test('jump survives simultaneous lean changes and the direction of rotation is controllable',()=>{
+  for(const lean of [-1,1]){
+    const p=flatPhysics();p.update(1/480,{jumpPressed:true,lean});p.update(1/30,{lean});
+    assert.deepEqual(types(p.events),['jump']);assert.ok(p.p.angularVelocity*lean>0);
+    advance(p,.18,{lean});const before=Math.abs(p.p.angle);
+    assert.ok(Math.abs(p.p.angularVelocity)<3.5);
+    const events=untilLanding(p);assert.deepEqual(types(events),['land','trick']);
+    assert.ok(Math.abs(p.p.angle)<before);assert.equal(p.p.crashed,false);assertBoardOnSnow(p);
   }
 });
 
-test('a sustained lean can complete a flip and a badly aligned late lean causes a crash', () => {
-  const flipped = new SnowPhysics();
-  const flipEvents = advance(flipped, 1.4, { jump: true, lean: 1 });
-  assert.deepEqual(types(flipEvents), ['jump', 'land', 'trick']);
-  assert.equal(flipped.comboLabel, 'Сальто');
-  assert.ok(flipped.score > 200);
+test('a short flat jump cannot complete a flip; a ramp provides the necessary airtime',()=>{
+  const flat=flatPhysics();const bad=untilLanding(flat,i=>({jumpPressed:i===0,lean:1}));
+  assert.ok(bad.some(e=>e.type==='crash'));assert.equal(flat.score,0);
+  const ramp=atRamp();const events=untilLanding(ramp,i=>({jumpPressed:i===0,lean:1}));
+  assert.deepEqual(types(events),['jump','land','trick']);assert.equal(ramp.comboLabel,'Сальто');
+  assert.ok(ramp.score>=180);assert.ok(ramp._maxRotation>=Math.PI*2);assertBoardOnSnow(ramp);
+});
 
-  const physics = new SnowPhysics();
-  advance(physics, 7);
-  physics.update(1 / 120, { jump: true });
-  advance(physics, 0.54);
-  assert.deepEqual(types(advance(physics, 0.9, { lean: 1 })), ['crash']);
-  assert.equal(physics.p.crashed, true);
-  assert.ok(physics.p.crashReason);
-  assert.equal(physics.p.vx, 0);
-
-  physics.reset();
-  const fresh = new SnowPhysics();
-  assert.deepEqual(physics.p, fresh.p);
-  for (const property of ['time', 'distance', 'score', 'airTime', 'jumpCharge', 'comboLabel', 'events']) {
-    assert.deepEqual(physics[property], fresh[property]);
+test('landing does not snap the angle or position, and reversing a partial turn is not a flip',()=>{
+  const p=atRamp();let landed=false,start=p.p.angle,peak=0;
+  for(let i=0;i<500&&!p.p.crashed&&!landed;i++){
+    const old={...p.p};p.update(1/240,{jumpPressed:i===0,lean:i<220?1:-1});
+    peak=Math.max(peak,Math.abs(p.p.angle-start));landed=p.events.some(e=>e.type==='land');
+    if(landed){assert.ok(Math.abs(p.p.angle-old.angle)<.04);assert.ok(Math.abs(p.p.y-old.y)<Math.abs(old.vy)/240+.008);assertBoardOnSnow(p);}
   }
-  advance(physics, 5);
-  advance(fresh, 5);
-  assert.deepEqual(physics.p, fresh.p);
+  assert.ok(landed);assert.ok(peak>5.6&&peak<Math.PI*2);assert.equal(p.comboLabel,'Полёт');assert.ok(p.score<60);
+});
+
+test('pause discards a pending jump and reset preserves deterministic initial state',()=>{
+  const p=flatPhysics();p.update(1/120,{jumpPressed:true});advance(p,.75);p.update(1/120,{jumpPressed:true});
+  const old={...p.p};p.clearInput();assert.deepEqual(p.p,old);
+  assert.deepEqual(types(advance(p,.2)),['land','trick']);assert.equal(p.p.grounded,true);
+  const fresh=new SnowPhysics({seed:214});const ride=new SnowPhysics({seed:214});advance(ride,12);ride.reset();assert.deepEqual(ride.p,fresh.p);
+});
+
+test('snow supplies no hidden motor: speed decays on flat snow and a brake can stop the board',()=>{
+  const p=flatPhysics(),initial=p.p.vx;let previous=initial;
+  for(let i=0;i<600;i++){p.update(1/60);assert.ok(p.p.vx<=previous+1e-9);previous=p.p.vx;}
+  assert.ok(p.p.vx<initial*.5);
+  advance(p,2,{brake:true});assert.ok(Math.abs(p.p.vx)<.01);
+  advance(p,1);assert.ok(Math.abs(p.p.vx)<.01,'releasing the brake must not create thrust');
+});
+
+test('an uphill board loses energy and rolls back rather than being driven uphill',()=>{
+  const p=new SnowPhysics();p._height=x=>-.2*x;p.reset();p.p.vx=1.5;p.p.vy=-.3;
+  const initial=.5*(p.p.vx**2+p.p.vy**2)-13*p.p.y;
+  for(let i=0;i<240;i++){p.update(1/240);const energy=.5*(p.p.vx**2+p.p.vy**2)-13*p.p.y;assert.ok(energy<=initial+.03);}
+  assert.ok(p.p.vx<0);assert.equal(p.p.crashed,false);assertBoardOnSnow(p);
 });

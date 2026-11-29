@@ -3,3 +3,4 @@ node_modules/
 dist/
 .deploy/
 /Тихий склон.html
+/video_*.mp4
