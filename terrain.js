@@ -91,5 +91,18 @@ export class SnowTerrain {
     }
     return {y,slope,curvature:second/(1+slope*slope)**1.5,angle:Math.atan(slope),kind,section:section.type,label:TERRAIN_NAMES[section.type]};
   }
-  height(x){return this.sample(x).y;}
+  height(x){
+    let y=this.grade*x;
+    for(const feature of this.section(x).features){
+      if(feature.shape==='bump'){
+        const u=(x-feature.center)/feature.width;
+        if(Math.abs(u)<1){const q=1-u*u;y+=feature.height*q*q*q;}
+      }else{
+        const a=Math.max(0,Math.min(1,(x-feature.left)/feature.rise));
+        const b=Math.max(0,Math.min(1,(x-feature.left-feature.rise-feature.flat)/feature.fall));
+        y+=feature.height*(a*a*a*(10+a*(-15+6*a)))*(1-b*b*b*(10+b*(-15+6*b)));
+      }
+    }
+    return y;
+  }
 }

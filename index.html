@@ -18,7 +18,7 @@
   <canvas id="landscape" aria-label="Крупный силуэт сноубордиста на фоне пяти планов горного леса">Сноуборд. Наклон: стрелки влево и вправо. Прыжок: пробел.</canvas>
   <header class="topbar">
     <div class="brand">ТИХИЙ СКЛОН</div>
-    <div class="hud" id="hud" hidden><span><strong id="distance">0</strong> м</span><span><strong id="score">0</strong> очков</span><span id="speed">25 км/ч</span><span id="section-name"></span></div>
+    <div class="hud" id="hud" hidden><span><strong id="distance">0</strong> м</span><span><strong id="score">0</strong> очков</span><span id="speed">25 км/ч</span><span id="section-name"></span><div class="chain" id="chain" hidden><b id="chain-multiplier">×1</b><span id="chain-label">Серия</span><i><em id="chain-progress"></em></i></div></div>
     <nav aria-label="Настройки игры">
       <button class="utility" id="sound" type="button" aria-label="Включить звук" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><path id="sound-waves" d="m16 9 5 6m0-6-5 6"/></svg></button>
       <button class="utility" id="fullscreen" type="button" aria-label="Полный экран"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
@@ -38,7 +38,7 @@
   </section>
   <p class="rotate-note">Для широкого обзора поверни телефон</p>
   <div class="message" id="message" role="status" aria-live="polite" hidden></div>
-  <div class="trick" id="trick" aria-hidden="true"><strong></strong><span></span></div>
+  <div class="trick" id="trick" aria-hidden="true"><small id="trick-status"></small><strong></strong><span id="trick-points"></span><small id="trick-details"></small></div>
   <div class="air-time" id="air-time" hidden>0.0 с</div>
   <footer class="controls" id="controls" hidden aria-label="Управление сноубордистом">
     <div class="lean-controls"><div class="button-row">
@@ -54,6 +54,8 @@
     <div class="help-item"><span>← &nbsp; →</span><p><b>Переноси вес.</b> На снегу наклон вперёд даёт низкую стойку и меньше сопротивления. В полёте кнопки вращают райдера. Отпусти их перед посадкой, чтобы выровняться.</p></div>
     <div class="help-item"><span>Олли</span><p><b>Зажми → отпусти.</b> Присядь перед перегибом и отпусти кнопку на вылете. До 0,6 с удержания усиливает толчок. Быстрое касание — небольшой олли. На скорости холмы сами подбрасывают доску.</p></div>
     <div class="help-item"><span>Грэб</span><p><b>Зажми «Олли» в воздухе.</b> Райдер захватит доску и сгруппируется: вращение станет быстрее, а успешная посадка принесёт больше очков. Отпусти перед касанием снега.</p></div>
+    <div class="help-item"><span>Мануал</span><p><b>Удерживай ← на снегу.</b> Перенеси вес на хвост и подними нос доски. Нужно проехать хотя бы 2 м и удержать стойку 0,5 с. Отпусти наклон или перейди в олли, чтобы закрепить очки.</p></div>
+    <details class="trick-guide"><summary>Сальто, серии и очки</summary><p>В воздухе → — переднее сальто, ← — заднее. Полный оборот — 200 очков, двойное — 550, тройное — 1050. Грэб добавляет отдельную награду. Неполные обороты не считаются сальто.</p><p>Чистая посадка даёт +25%, жёсткая — −25%. Новый состав трюков в связке повышает множитель до ×5; повтор сохраняет его. На продолжение серии есть 2,4 с. Падение отменяет текущую попытку и серию, уже закреплённые очки остаются.</p><p>Проигрыш — когда райдер касается снега телом. Угол доски сам по себе не вызывает падения.</p></details>
     <p class="help-extra">Оба наклона одновременно — торможение кантом. Каждый спуск — новая трасса: выбирай момент олли по рельефу.<br>Клавиатура: A/D или ←/→, пробел — олли / грэб, S — тормоз, Esc — пауза, R — новый спуск.</p>
     <button class="primary" id="help-done" type="button">Понятно</button>
   </dialog>

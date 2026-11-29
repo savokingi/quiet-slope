@@ -5,7 +5,10 @@ import {SnowPhysics} from '../physics.js';
 
 test('terrain sections vary in rhythm, length and shape, with no adjacent repeats',()=>{
   const a=new SnowTerrain(214),b=new SnowTerrain(214),other=new SnowTerrain(581);
-  for(let x=-10;x<1600;x+=.7)assert.deepEqual(a.sample(x),b.sample(x));
+  for(let x=-10;x<1600;x+=.7){
+    assert.deepEqual(a.sample(x),b.sample(x));
+    assert.ok(Math.abs(a.height(x)-a.sample(x).y)<1e-10,'the collision height path must match the analytic terrain');
+  }
   assert.notDeepEqual(a.sample(240),other.sample(240));
   const sections=a.sections.slice(1,-1);
   assert.equal(new Set(sections.map(s=>s.type)).size,7);

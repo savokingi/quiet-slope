@@ -1,3 +1,5 @@
+import { makeRiderPose } from './rider-pose.js';
+
 const riderClamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const riderMix = (a, b, amount) => a + (b - a) * amount;
 
@@ -32,17 +34,6 @@ function riderColors(ink, light) {
     seam: tint(.155), rim: tint(.24), edge: tint(.31), visor: tint(.38),
   };
   return cachedColors;
-}
-
-// The signed bend selects the side of the line between the fixed endpoints.
-function bendJoint(start, end, upper, lower, bend) {
-  const dx = end[0] - start[0], dy = end[1] - start[1];
-  const distance = Math.hypot(dx, dy) || .0001;
-  const length = riderClamp(distance, Math.abs(upper - lower) + .0001, upper + lower);
-  const along = distance * (upper ** 2 - lower ** 2 + length ** 2) / (2 * length ** 2);
-  const offset = bend * Math.sqrt(Math.max(0, upper ** 2 - (along * length / distance) ** 2));
-  return [start[0] + (dx * along - dy * offset) / distance,
-    start[1] + (dy * along + dx * offset) / distance];
 }
 
 function section(start, end) {
@@ -391,33 +382,12 @@ function drawHelmet(c, colors, head, angle) {
   c.restore();
 }
 
-export function drawSnowboarder(c, {
-  crouch = 0, lean = 0, air = false, speed = 0, clock = 0,
-  charge = 0, grab = 0, impact = 0, ink = '#21191f', light = [229, 162, 122], boardGeometry,
-}) {
+export function drawSnowboarder(c, options) {
+  const { ink = '#21191f', light = [229, 162, 122], pose = makeRiderPose(options) } = options;
+  const { boardGeometry, boardTop, hip, shoulder, head, headAngle, flutter,
+    backAnkle, frontAnkle, backHip, frontHip, backKnee, frontKnee,
+    backShoulder, frontShoulder, backWrist, frontWrist, backElbow, frontElbow } = pose;
   const colors = riderColors(ink, light);
-  const tilt = riderClamp(lean, -1, 1);
-  const tuck = riderClamp(grab, 0, 1) * Number(air);
-  const flex = riderClamp(Math.max(crouch + charge * .22 + impact * .3 + tuck * .28, tuck * .91), 0, 1);
-  const wind = riderClamp(Math.abs(speed) / 15, 0, 1);
-  const sway = Math.sin(clock * 4.5) * (.01 + wind * .012);
-  const flutter = Math.sin(clock * 13) * wind * .014;
-  const hip = [-.09 + tilt * .15 - tuck * .045, -.985 + flex * .31];
-  const shoulder = [hip[0] + .19 + tilt * .17 + flex * .115 + tuck * .24,
-    hip[1] - .605 + flex * .125 + tuck * .17];
-  const head = [shoulder[0] + .062 + flex * .064, shoulder[1] - .21 + flex * .033];
-  const boardTop = boardGeometry.baseCenterY - boardGeometry.thickness / 2;
-  const backAnkle = [-.335, boardTop - .185], frontAnkle = [.319, boardTop - .18];
-  const backHip = [hip[0] - .1, hip[1] + .02], frontHip = [hip[0] + .098, hip[1] + .012];
-  const backKnee = bendJoint(backHip, backAnkle, .409, .385, -1);
-  const frontKnee = bendJoint(frontHip, frontAnkle, .443, .407, -1);
-  const backShoulder = [shoulder[0] - .098, shoulder[1] + .066];
-  const frontShoulder = [shoulder[0] + .072, shoulder[1] + .061];
-  const backWrist = [backShoulder[0] - .49 - wind * .08, backShoulder[1] + .285 + tilt * .12 + sway - Number(air) * .13];
-  const frontWrist = [riderMix(frontShoulder[0] + .5, boardGeometry.baseHalfLength - .065, tuck),
-    riderMix(frontShoulder[1] + .31 - tilt * .12 - sway - Number(air) * .095, boardTop - .12, tuck)];
-  const backElbow = bendJoint(backShoulder, backWrist, .34, .315, -1);
-  const frontElbow = bendJoint(frontShoulder, frontWrist, .355, .332, riderMix(1, .48, tuck));
 
   c.save();
   c.lineCap = 'round';
@@ -430,6 +400,6 @@ export function drawSnowboarder(c, {
   drawArm(c, colors, backShoulder, backElbow, backWrist, false);
   drawJacket(c, colors, shoulder, hip, flutter);
   drawArm(c, colors, frontShoulder, frontElbow, frontWrist, true);
-  drawHelmet(c, colors, head, .06 + tilt * .09 + flex * .16);
+  drawHelmet(c, colors, head, headAngle);
   c.restore();
 }

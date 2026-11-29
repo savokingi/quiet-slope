@@ -166,7 +166,7 @@ test('air grab tucks the rider, increases spin and scores only after landing',()
     if(p.events.some(e=>e.type==='land'))break;
   }
   assert.equal(completed,true);assert.equal(p.p.crashed,false);assert.ok(events.some(e=>e.type==='trick'));
-  assert.equal(p.comboLabel,'Сальто + грэб');assert.ok(p.score>240);assertBoardOnSnow(p);
+  assert.equal(p.comboLabel,'Переднее сальто + Грэб');assert.ok(p.score>240);assertBoardOnSnow(p);
 });
 
 test('landing preserves angle and position continuity instead of snapping to the slope',()=>{
@@ -180,8 +180,8 @@ test('landing preserves angle and position continuity instead of snapping to the
 });
 
 test('an incomplete 359-degree rotation is not counted as a flip',()=>{
-  const p=flatPhysics();p.p.grounded=false;p.airTime=.8;p._launchAngle=0;p._maxRotation=Math.PI*2-.01;
-  p.p.angle=-.01;p._land(p.terrain(p.p.x),2);
+  const p=flatPhysics();p.p.grounded=false;p.airTime=.8;p.tricks.beginAir(0);
+  p.p.angle=Math.PI*2-.01;p.tricks.trackAir(p.p.angle,.8,false);p._land(p.terrain(p.p.x),2);
   assert.equal(p.comboLabel,'Полёт');assert.ok(p.score<40);
 });
 
@@ -193,16 +193,17 @@ test('a prepared ollie can be released just after a natural crest',()=>{
   assert.equal(p.events[0].type,'jump');assert.ok(p.p.vy<before-4);
 });
 
-test('an inverted board cannot land safely even at very low impact',()=>{
+test('an inverted rider is stopped when the body reaches the snow even at low impact',()=>{
   const p=flatPhysics();p.p.angle=Math.PI;p.p.grounded=false;p.airTime=.5;
   p._land(p.terrain(p.p.x),.2);assert.equal(p.p.crashed,true);assert.equal(p.score,0);
 });
 
-test('landing impact includes the rotating nose rather than only the board centre',()=>{
+test('a rotating nose affects landing quality but does not cause defeat while the body clears snow',()=>{
   const p=flatPhysics();advance(p,.08,{jump:true},240);
   p.update(1/240,{lean:.9});const events=untilLanding(p,()=>({lean:.9}));
-  const crash=events.find(e=>e.type==='crash');
-  assert.ok(crash);assert.ok(crash.impact>3);assert.equal(p.score,0);
+  const land=events.find(e=>e.type==='land');
+  assert.ok(land);assert.ok(land.impact>3);assert.equal(p.p.crashed,false);
+  assert.ok(p.bodyContact().clearance>.006);
 });
 
 test('pause clears held charge and a queued landing jump without changing the pose',()=>{

@@ -113,20 +113,28 @@ function getSkyValue(dt){
   return skyCurrent;
 }
 
-function showTrick(text,points){
-  $('trick').querySelector('strong').textContent=text;$('trick').querySelector('span').textContent=`+${points}`;
-  $('trick').classList.add('show');trickUntil=clock+1.7;$('announcer').textContent=`${text}. ${points} очков.`;
+function showTrick(award,pending=false){
+  const {text,items=[],base,multiplier=1,quality}=award;
+  const points=pending?award.total:award.points;
+  const qualityText=quality==='clean'?'ЧИСТО +25%':quality==='hard'?'ЖЁСТКО −25%':'ЗАСЧИТАНО';
+  $('trick-status').textContent=pending?(physics.p.manual?'МАНУАЛ · В РАБОТЕ':'ДО ПОСАДКИ'):`${qualityText} · ×${multiplier}`;
+  $('trick').querySelector('strong').textContent=text;$('trick-points').textContent=`+${Math.round(points)}`;
+  $('trick-details').textContent=items.length>1?items.map(item=>`${item.label}: ${item.points}`).join(' · '):`${Math.round(base)} × ${multiplier}`;
+  $('trick').dataset.pending=String(pending);$('trick').classList.toggle('pending',pending);
+  $('trick').classList.add('show');trickUntil=clock+(pending ? .22 : 2.4);
+  if(!pending)$('announcer').textContent=`${text}. ${points} очков. Множитель ${multiplier}.`;
 }
 function handleEvents(){
   for(const event of physics.events){
     renderer.onEvent(event,physics);
     if(event.type==='jump'){if(!firstJump){firstJump=true;notify('В полёте: наклоны — вращение, «Олли» — грэб. Отпусти перед посадкой.',5);}}
     if(event.type==='land'){audio.land();if(firstJump&&!firstLanding){firstLanding=true;notify('Есть! Доска выровнена — можно прыгать снова.',3);}}
-    if(event.type==='trick')showTrick(event.text,event.points);
+    if(event.type==='trick')showTrick(event);
     if(event.type==='crash'){
       const best=saveRecord();$('record-label').textContent=best?'НОВЫЙ РЕКОРД':'ЕЩЁ ОДИН СПУСК';
       $('result-distance').textContent=Math.floor(physics.distance);$('result-score').textContent=physics.score;
-      $('crash-reason').textContent='Отпусти наклоны перед посадкой или направь доску вдоль склона.';
+      const bodyNames={head:'Голова',torso:'Корпус',hood:'Плечо',backpack:'Спина',leg:'Нога',knee:'Колено',arm:'Рука',elbow:'Локоть',hand:'Кисть'};
+      $('crash-reason').textContent=`Касание снега: ${(bodyNames[event.bodyPart]||'тело райдера').toLowerCase()}. Текущая попытка потеряна.`;
       setState('crashed');$('restart').focus();$('announcer').textContent='Падение. Можно начать снова.';
     }
   }
@@ -135,6 +143,11 @@ function updateHud(){
   $('distance').textContent=Math.floor(physics.distance).toLocaleString('ru-RU');$('score').textContent=physics.score.toLocaleString('ru-RU');$('speed').textContent=`${Math.round(Math.hypot(physics.p.vx,physics.p.vy)*3.6)} км/ч`;
   $('air-time').hidden=physics.p.grounded||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
   $('section-name').textContent=physics.terrain(physics.p.x+4).label;
+  const chain=physics.tricks.chainState,preview=physics.tricks.preview;
+  $('chain').hidden=!chain.count;scene.dataset.chainActive=String(Boolean(chain.count));
+  $('chain-multiplier').textContent=`×${chain.multiplier}`;$('chain-label').textContent=`Серия · ${chain.count}`;
+  $('chain-progress').style.transform=`scaleX(${Math.max(0,chain.remaining/2.4)})`;
+  if(preview?.pending&&state==='playing')showTrick(preview,true);
   scene.dataset.grounded=String(physics.p.grounded);scene.dataset.distance=String(Math.floor(physics.distance));scene.dataset.score=String(physics.score);
 }
 function frame(now){

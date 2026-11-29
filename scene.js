@@ -280,7 +280,7 @@ export class SnowScene {
   drawRider(palette, physics, clock) {
     const c=this.ctx,p=physics.p;
     c.save();c.translate(this.sx(p.x),this.sy(p.y));c.rotate(p.angle);c.scale(this.scale,this.scale);
-    drawSnowboarder(c,{crouch:this.poseCrouch,lean:this.poseLean,air:!p.grounded,speed:p.vx,clock,
+    drawSnowboarder(c,{pose:p.riderPose,crouch:this.poseCrouch,lean:this.poseLean,air:!p.grounded,speed:p.vx,clock,
       charge:physics.jumpCharge,grab:p.grab,impact:this.landing,ink:palette.rider,light:palette.light,boardGeometry:BOARD_GEOMETRY});
     c.restore();
   }
