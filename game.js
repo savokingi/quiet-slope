@@ -16,6 +16,7 @@ let width=1280,height=720,dpr=1;
 let state='menu',lastTime=0,clock=0,hudClock=0,sky='sunset',skyCurrent=1,skyWanted=1;
 let noticeUntil=0,trickUntil=0;
 let helpResumes=false,soundOn=false,firstJump=false,firstLanding=false,deferredInstall=null;
+let rideNumber=0;
 let record={distance:0,score:0};
 try { const saved=JSON.parse(localStorage.getItem('quiet-slope-v2-record')||'{}'); record.distance=Number(saved.distance)||0;record.score=Number(saved.score)||0; } catch {}
 
@@ -43,9 +44,10 @@ function setState(next) {
 }
 function notify(text,seconds=4) {$('message').textContent=text;$('message').hidden=false;noticeUntil=clock+seconds;}
 function startRide() {
-  physics.reset(route.seed,route.id);renderer.reset();
+  const freshSeed=(Date.now()^Math.imul(++rideNumber,7919)^route.seed)>>>0;
+  physics.reset(freshSeed,route.id);renderer.reset();
   firstJump=false;firstLanding=false;setState('playing');
-  notify('Нажми «Прыжок», чтобы оттолкнуться.',5);updateHud();
+  notify('Зажми «Олли», присядь и отпусти на перегибе.',5);updateHud();
   if(soundOn)audio.init();
   if(matchMedia('(pointer:coarse)').matches&&!matchMedia('(display-mode:standalone)').matches) enterFullscreen();
 }
@@ -118,7 +120,7 @@ function showTrick(text,points){
 function handleEvents(){
   for(const event of physics.events){
     renderer.onEvent(event,physics);
-    if(event.type==='jump'){if(!firstJump){firstJump=true;notify('В полёте удерживай наклон. Отпусти перед посадкой.',4);}}
+    if(event.type==='jump'){if(!firstJump){firstJump=true;notify('В полёте: наклоны — вращение, «Олли» — грэб. Отпусти перед посадкой.',5);}}
     if(event.type==='land'){audio.land();if(firstJump&&!firstLanding){firstLanding=true;notify('Есть! Доска выровнена — можно прыгать снова.',3);}}
     if(event.type==='trick')showTrick(event.text,event.points);
     if(event.type==='crash'){
@@ -132,6 +134,7 @@ function handleEvents(){
 function updateHud(){
   $('distance').textContent=Math.floor(physics.distance).toLocaleString('ru-RU');$('score').textContent=physics.score.toLocaleString('ru-RU');$('speed').textContent=`${Math.round(Math.hypot(physics.p.vx,physics.p.vy)*3.6)} км/ч`;
   $('air-time').hidden=physics.p.grounded||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
+  $('section-name').textContent=physics.terrain(physics.p.x+4).label;
   scene.dataset.grounded=String(physics.p.grounded);scene.dataset.distance=String(Math.floor(physics.distance));scene.dataset.score=String(physics.score);
 }
 function frame(now){
@@ -141,6 +144,11 @@ function frame(now){
   let control={lean:0,brake:false,jump:false};
   if(state==='playing'){
     control=input.snapshot();physics.update(dt,control);handleEvents();
+    $('charge-fill').style.transform=`scaleX(${physics.jumpCharge})`;
+    const grabMode=!physics.p.grounded&&physics.airTime>.1;
+    $('jump-label').textContent=grabMode?'Грэб':physics.jumpCharge>.05?'Отпусти':'Олли';
+    $('jump').setAttribute('aria-label',grabMode?'Удерживать: захват доски':'Удерживать: присесть. Отпустить: олли');
+    $('jump').classList.toggle('grabbing',grabMode&&control.jump);
     for(const button of document.querySelectorAll('[data-action]')){const active=input.active(button.dataset.action);button.classList.toggle('pressed',active);button.setAttribute('aria-pressed',String(active));}
     for(const trail of trails)if(physics.distance>=trail.unlock&&record.distance<trail.unlock){saveRecord();notify(`Открыт маршрут «${trail.name}»`,4);}
     audio.update(physics.p.vx,physics.p.grounded,control.brake);hudClock+=dt;if(hudClock>.1){updateHud();hudClock=0;}

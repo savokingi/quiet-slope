@@ -47,7 +47,7 @@ test('separate taps in adjacent frames refresh the landing buffer', () => {
   tap();
   assert.equal(physics.events[0].type, 'jump');
   const probe = new SnowPhysics();
-  probe.update(step, { jump: true });
+  probe.update(step, { jumpPressed: true });
   let landingStep = 1;
   while (!probe.p.grounded && landingStep < 360) {
     probe.update(step);

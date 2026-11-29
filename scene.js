@@ -1,4 +1,5 @@
 import { BOARD_GEOMETRY } from './physics.js';
+import { drawSnowboarder } from './rider.js';
 
 const sceneMix = (a, b, t) => a + (b - a) * t;
 const sceneClamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -104,7 +105,7 @@ export class SnowScene {
     this.drawGround(palette, physics);
     this.drawLight(palette, .12);
     this.drawSnow(palette);
-    this.drawRider(palette, p.x, p.y, p.angle, this.poseCrouch, this.poseLean, !p.grounded, clock);
+    this.drawRider(palette, physics, clock);
     this.drawWeather(palette, clock, physics.time, state);
     return { riderHeight: Math.round((2.085 - .4 * this.poseCrouch) * this.scale), ink: palette.ink, night: palette.night, offsets: [.025,.075,.18,.37,.7].map(speed => (this.x * this.scale * speed).toFixed(1)) };
   }
@@ -276,41 +277,12 @@ export class SnowScene {
     c.globalAlpha = 1;
   }
 
-  drawBoard() {
-    const c = this.ctx, g = BOARD_GEOMETRY;
-    c.lineWidth = g.thickness; c.lineCap = 'round'; c.beginPath();
-    c.moveTo(-g.tipCenterX, g.tipCenterY); c.quadraticCurveTo(-g.tipControlX, g.baseCenterY, -g.baseHalfLength, g.baseCenterY);
-    c.lineTo(g.baseHalfLength, g.baseCenterY); c.quadraticCurveTo(g.tipControlX, g.baseCenterY, g.tipCenterX, g.tipCenterY); c.stroke();
-  }
-
-  limb(points, thickness) { const c = this.ctx; c.lineWidth = thickness; c.beginPath(); points.forEach(([x,y],i) => i ? c.lineTo(x,y) : c.moveTo(x,y)); c.stroke(); }
-
-  drawRider(palette, x, y, angle, crouch, lean, air, clock) {
-    const c = this.ctx, q = sceneClamp(crouch, .15, 1);
-    const hip = [-.08 + lean * .14, -.97 + q * .29];
-    const shoulder = [hip[0] + .23 + lean * .21, hip[1] - .64 + q * .11];
-    const head = [shoulder[0] + .075, shoulder[1] - .27];
-    const sway = air ? 0 : Math.sin(clock * 4) * .012;
-    c.save(); c.translate(this.sx(x), this.sy(y)); c.rotate(angle); c.scale(this.scale, this.scale);
-    c.fillStyle = palette.rider; c.strokeStyle = palette.rider; c.lineCap = 'round'; c.lineJoin = 'round';
-    this.limb([[hip[0]-.08,hip[1]],[-.12+q*.08,-.51+q*.13],[-.32,-.12]], .19);
-    this.limb([[hip[0]+.09,hip[1]],[.37+q*.09,-.52+q*.15],[.31,-.12]], .205);
-    c.beginPath(); c.roundRect(-.47,-.19,.28,.15,.045); c.roundRect(.19,-.18,.30,.15,.045); c.fill();
-    c.beginPath(); c.ellipse(shoulder[0]-.19,shoulder[1]+.25,.175,.28,-.22,0,Math.PI*2); c.fill();
-    c.beginPath(); c.moveTo(shoulder[0]-.12,shoulder[1]-.08);
-    c.bezierCurveTo(shoulder[0]-.25,shoulder[1]+.06,hip[0]-.25,hip[1]-.08,hip[0]-.20,hip[1]+.04);
-    c.quadraticCurveTo(hip[0]+.04,hip[1]+.11,hip[0]+.21,hip[1]+.03); c.lineTo(shoulder[0]+.22,shoulder[1]+.13);
-    c.quadraticCurveTo(shoulder[0]+.2,shoulder[1]-.13,shoulder[0]-.12,shoulder[1]-.08); c.fill();
-    const backHand = [shoulder[0]-.50, shoulder[1]+.29-lean*.16 + Number(air)*.12+sway];
-    const frontHand = [shoulder[0]+.49, shoulder[1]+.33+lean*.19 + Number(air)*.12-sway];
-    this.limb([[shoulder[0]-.08,shoulder[1]+.07],[shoulder[0]-.31,shoulder[1]+.25],backHand], .13);
-    this.limb([[shoulder[0]+.13,shoulder[1]+.06],[shoulder[0]+.36,shoulder[1]+.25],frontHand], .14);
-    for (const hand of [backHand,frontHand]) { c.beginPath(); c.ellipse(hand[0],hand[1],.085,.065,.2,0,Math.PI*2); c.fill(); }
-    this.limb([[head[0]-.04,head[1]+.12],[shoulder[0]+.02,shoulder[1]+.02]], .15);
-    c.beginPath(); c.ellipse(head[0],head[1],.18,.205,-.17,0,Math.PI*2); c.fill();
-    c.beginPath(); c.moveTo(head[0]-.17,head[1]-.02); c.quadraticCurveTo(head[0]-.11,head[1]-.28,head[0]+.13,head[1]-.17);
-    c.lineTo(head[0]+.25,head[1]-.07); c.lineTo(head[0]+.16,head[1]-.01); c.lineTo(head[0]+.20,head[1]+.06); c.lineTo(head[0]+.1,head[1]+.14); c.closePath(); c.fill();
-    this.drawBoard(); c.restore();
+  drawRider(palette, physics, clock) {
+    const c=this.ctx,p=physics.p;
+    c.save();c.translate(this.sx(p.x),this.sy(p.y));c.rotate(p.angle);c.scale(this.scale,this.scale);
+    drawSnowboarder(c,{crouch:this.poseCrouch,lean:this.poseLean,air:!p.grounded,speed:p.vx,clock,
+      charge:physics.jumpCharge,grab:p.grab,impact:this.landing,ink:palette.rider,light:palette.light,boardGeometry:BOARD_GEOMETRY});
+    c.restore();
   }
 
   burst(player, count, power) {
