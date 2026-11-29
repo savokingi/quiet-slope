@@ -7,15 +7,16 @@ function advance(p,seconds,input={}){
   const events=[];for(let i=0;i<Math.round(seconds*240)&&!p.p.crashed;i++){p.update(1/240,input);events.push(...p.events);}return events;
 }
 
-test('a tail manual lifts the nose, keeps the tail on snow and banks only on release',()=>{
-  const p=flat();advance(p,1.3,{lean:-1});
+test('a tail manual lifts the nose and banks after a controlled return onto the full base',()=>{
+  const p=flat();advance(p,1,{lean:-1});
   assert.equal(p.p.crashed,false);assert.equal(p.p.grounded,true);assert.equal(p.p.manual,true);
   assert.ok(p.p.angle<-.2);assert.equal(p.score,0);
   assert.equal(p.tricks.preview.pending,true);assert.equal(p.tricks.preview.text,'Мануал на хвосте');
   const frontY=p.p.y+.725*Math.sin(p.p.angle)+.04;
   const rearY=p.p.y-.725*Math.sin(p.p.angle)+.04;
-  assert.ok(frontY<-.3);assert.ok(Math.abs(rearY)<.02);
-  const event=advance(p,.2).find(e=>e.type==='trick');
+  assert.ok(frontY<-.3);assert.ok(Math.abs(p.p.y-p.supportY(p.p.x,p.p.angle))<1e-8);
+  assert.ok(rearY<.01&&rearY>-.09);
+  const event=[...advance(p,.7,{lean:1}),...advance(p,3)].find(e=>e.type==='trick');
   assert.equal(event.text,'Мануал на хвосте');assert.equal(p.score,event.points);assert.ok(p.score>15);
   assert.ok(p.bodyContact().clearance>.006);
 });
@@ -27,7 +28,7 @@ test('a short lean or standing on flat snow cannot farm manuals',()=>{
 });
 
 test('a manual can link into an ollie and raise the next different trick multiplier',()=>{
-  const p=flat();advance(p,1.3,{lean:-1});advance(p,.4,{lean:-1,jump:true});
+  const p=flat();advance(p,.8,{lean:-1});advance(p,.4,{lean:.7,jump:true});
   p.update(1/240);const banked=p.score;assert.ok(banked>0);assert.equal(p.p.grounded,false);
   const events=advance(p,1.5),landing=events.find(e=>e.type==='trick');
   assert.equal(p.p.crashed,false);assert.equal(landing.text,'Полёт');assert.equal(landing.multiplier,2);

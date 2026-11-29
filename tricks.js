@@ -132,6 +132,8 @@ export class TrickScoring {
     return items ? this._award(items, 'normal', 1) : null;
   }
 
+  cancelManual() { this._manual = null; }
+
   tick(dt, { linking = false } = {}) {
     if (!this._remaining) return;
     const air = this._air;

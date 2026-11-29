@@ -15,7 +15,7 @@ let route=trails[0],frameCount=0,fpsSince=0;
 let width=1280,height=720,dpr=1;
 let state='menu',lastTime=0,clock=0,hudClock=0,sky='sunset',skyCurrent=1,skyWanted=1;
 let noticeUntil=0,trickUntil=0;
-let helpResumes=false,soundOn=false,firstJump=false,firstLanding=false,deferredInstall=null;
+let helpResumes=false,soundOn=false,firstJump=false,firstLanding=false,firstManual=false,deferredInstall=null;
 let rideNumber=0;
 let record={distance:0,score:0};
 try { const saved=JSON.parse(localStorage.getItem('quiet-slope-v2-record')||'{}'); record.distance=Number(saved.distance)||0;record.score=Number(saved.score)||0; } catch {}
@@ -39,14 +39,14 @@ function setState(next) {
   state=next;scene.dataset.state=next;releaseInput();
   $('menu').hidden=next!=='menu';$('hud').hidden=next==='menu';$('controls').hidden=next!=='playing';
   $('pause').hidden=next!=='playing';$('pause-screen').hidden=next!=='paused';$('crash-screen').hidden=next!=='crashed';
-  $('message').hidden=true;$('trick').classList.remove('show');$('air-time').hidden=true;
+  $('message').hidden=true;$('trick').classList.remove('show');$('air-time').hidden=true;$('balance').hidden=true;
   audio.active(soundOn&&next==='playing');
 }
 function notify(text,seconds=4) {$('message').textContent=text;$('message').hidden=false;noticeUntil=clock+seconds;}
 function startRide() {
   const freshSeed=(Date.now()^Math.imul(++rideNumber,7919)^route.seed)>>>0;
   physics.reset(freshSeed,route.id);renderer.reset();
-  firstJump=false;firstLanding=false;setState('playing');
+  firstJump=false;firstLanding=false;firstManual=false;setState('playing');
   notify('Зажми «Олли», присядь и отпусти на перегибе.',5);updateHud();
   if(soundOn)audio.init();
   if(matchMedia('(pointer:coarse)').matches&&!matchMedia('(display-mode:standalone)').matches) enterFullscreen();
@@ -117,7 +117,7 @@ function showTrick(award,pending=false){
   const {text,items=[],base,multiplier=1,quality}=award;
   const points=pending?award.total:award.points;
   const qualityText=quality==='clean'?'ЧИСТО +25%':quality==='hard'?'ЖЁСТКО −25%':'ЗАСЧИТАНО';
-  $('trick-status').textContent=pending?(physics.p.manual?'МАНУАЛ · В РАБОТЕ':'ДО ПОСАДКИ'):`${qualityText} · ×${multiplier}`;
+  $('trick-status').textContent=pending?(physics.p.grounded?'МАНУАЛ · ЛОВИ БАЛАНС':'ДО ПОСАДКИ'):`${qualityText} · ×${multiplier}`;
   $('trick').querySelector('strong').textContent=text;$('trick-points').textContent=`+${Math.round(points)}`;
   $('trick-details').textContent=items.length>1?items.map(item=>`${item.label}: ${item.points}`).join(' · '):`${Math.round(base)} × ${multiplier}`;
   $('trick').dataset.pending=String(pending);$('trick').classList.toggle('pending',pending);
@@ -142,7 +142,13 @@ function handleEvents(){
 function updateHud(){
   $('distance').textContent=Math.floor(physics.distance).toLocaleString('ru-RU');$('score').textContent=physics.score.toLocaleString('ru-RU');$('speed').textContent=`${Math.round(Math.hypot(physics.p.vx,physics.p.vy)*3.6)} км/ч`;
   $('air-time').hidden=physics.p.grounded||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
-  $('section-name').textContent=physics.terrain(physics.p.x+4).label;
+  $('section-name').textContent=`${physics.terrain(physics.p.x+4).label} · ${physics.p.snow.label}`;
+  const balancing=state==='playing'&&physics.p.grounded&&Boolean(physics.p.balancePivot);
+  $('balance').hidden=!balancing;
+  $('balance').dataset.danger=String(physics.p.balanceRisk>.7);
+  $('balance').setAttribute('aria-valuenow',String(Math.round(physics.p.balanceRisk*100)));
+  $('balance-fill').style.transform=`scaleX(${physics.p.balanceRisk})`;
+  $('balance-label').textContent=physics.p.balanceRisk>.7?(physics.p.balancePivot<0?'Слишком назад — жми →':'Клюёшь носом — жми ←'):'Баланс · короткие нажатия';
   const chain=physics.tricks.chainState,preview=physics.tricks.preview;
   $('chain').hidden=!chain.count;scene.dataset.chainActive=String(Boolean(chain.count));
   $('chain-multiplier').textContent=`×${chain.multiplier}`;$('chain-label').textContent=`Серия · ${chain.count}`;
@@ -157,6 +163,7 @@ function frame(now){
   let control={lean:0,brake:false,jump:false};
   if(state==='playing'){
     control=input.snapshot();physics.update(dt,control);handleEvents();
+    if(state==='playing'&&!firstManual&&physics.p.balancePivot===-1){firstManual=true;notify('Не держи ← постоянно. Лови баланс короткими нажатиями →.',4);}
     $('charge-fill').style.transform=`scaleX(${physics.jumpCharge})`;
     const grabMode=!physics.p.grounded&&physics.airTime>.1;
     $('jump-label').textContent=grabMode?'Грэб':physics.jumpCharge>.05?'Отпусти':'Олли';

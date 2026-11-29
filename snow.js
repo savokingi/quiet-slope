@@ -1,0 +1,29 @@
+export const SNOW_MATERIALS = Object.freeze({
+  packed:Object.freeze({kind:'packed',label:'Укатанный снег',drag:.14,speedDrag:.010,grip:.95,brake:1,softness:.28,depth:.025,tipResistance:.14}),
+  powder:Object.freeze({kind:'powder',label:'Пухляк',drag:.46,speedDrag:.018,grip:.68,brake:1.25,softness:.86,depth:.22,tipResistance:.9}),
+  ice:Object.freeze({kind:'ice',label:'Лёд',drag:.025,speedDrag:.004,grip:.2,brake:.28,softness:.03,depth:.005,tipResistance:.025}),
+});
+function snowKind(course,section){
+  if(section.type==='opening'||section.type==='kicker'||section.type==='table')return 'packed';
+  if(section.type==='powder'||section.type==='bowl')return 'powder';
+  const chance=course.profile==='pass'?.7:course.profile==='ridge'?.5:.35;
+  return course.random(Math.round(section.start*37)+137)<chance?'ice':'packed';
+}
+function snowBlend(t){t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);}
+
+// Material changes are tied to the seeded world and blended across six metres, not switched per frame.
+export function sampleSnow(course,x){
+  const section=course.section(x),index=x<0?0:course.cursor;
+  course.extend(x+8);
+  let from=section,to=section,amount=0;
+  if(index>0&&x<section.start+3){from=course.sections[index-1];amount=snowBlend((x-section.start+3)/6);}
+  else if(x>section.end-3){to=course.sections[index+1];amount=snowBlend((x-section.end+3)/6);}
+  const first=snowKind(course,from),second=snowKind(course,to);
+  const weights={packed:0,powder:0,ice:0};weights[first]+=1-amount;weights[second]+=amount;
+  const kind=Object.keys(weights).reduce((a,b)=>weights[a]>=weights[b]?a:b);
+  const result={kind,label:SNOW_MATERIALS[kind].label,weights};
+  for(const key of ['drag','speedDrag','grip','brake','softness','depth','tipResistance']){
+    result[key]=SNOW_MATERIALS[first][key]*(1-amount)+SNOW_MATERIALS[second][key]*amount;
+  }
+  return result;
+}

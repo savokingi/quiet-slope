@@ -1,3 +1,4 @@
+import { drawSnowSurface } from './snow-renderer.js';
 import { BOARD_GEOMETRY } from './physics.js';
 import { drawSnowboarder } from './rider.js';
 
@@ -38,6 +39,7 @@ export class SnowScene {
     this.ready = false;
     this.poseLean = 0; this.poseCrouch = .22; this.landing = 0;
     this.particles.length = 0; this.traces.length = 0;
+    this._traceBreak=true;
   }
 
   resize(width, height, dpr = 1) {
@@ -63,9 +65,11 @@ export class SnowScene {
   }
 
   onEvent(event, physics) {
-    if (event.type === 'jump') this.burst(physics.p, 15, .6);
-    if (event.type === 'land') { this.burst(physics.p, 25, 1); this.landing = .65; }
-    if (event.type === 'crash') this.burst(physics.p, 38, 1.2);
+    if(event.type==='jump'||event.type==='takeoff')this._traceBreak=true;
+    const fluff=1+(physics.p.snow?.weights.powder||0);
+    if (event.type === 'jump') this.burst(physics.p, 12*fluff, .6,physics);
+    if (event.type === 'land') { this.burst(physics.p, 22*fluff, 1,physics); this.landing = .65; this._traceBreak=true; }
+    if (event.type === 'crash') this.burst(physics.p, 32*fluff, 1.2,physics);
   }
 
   camera(dt, physics, state) {
@@ -93,9 +97,11 @@ export class SnowScene {
     this.poseCrouch = sceneMix(this.poseCrouch, crouch, sceneEase(12, dt)); this.landing *= Math.exp(-8 * dt);
     this.updateParticles(dt, running);
     if (running && p.grounded) {
-      if (sceneRandom(Math.floor(clock * 1000)) < dt * (control.brake ? 80 : 38)) this.burst(p, control.brake ? 3 : 1, control.brake ? 1 : .4);
-      const last = this.traces.at(-1); if (!last || p.x - last.x > .12) this.traces.push({x: p.x, y: physics.terrain(p.x).y, life: 3});
-    }
+      const spray=p.sprayIntensity||0;
+      if (sceneRandom(Math.floor(clock * 1000)) < dt*(12+spray*65)) this.burst(p,1+Math.floor(spray*3),.3+spray*.8,physics);
+      const last = this.traces.at(-1);
+      if (!last || p.x - last.x > .12) {this.traces.push({x:p.x,y:physics.terrain(p.x).y,life:6,kind:p.snow.kind,pressure:sceneClamp(p.pressure/2,0,1),breakBefore:this._traceBreak});this._traceBreak=false;}
+    }else if(!p.grounded)this._traceBreak=true;
     if (running) for (const t of this.traces) t.life -= dt;
     while (this.traces.length && this.traces[0].life <= 0) this.traces.shift();
     const palette = this.palette(skyValue);
@@ -257,24 +263,8 @@ export class SnowScene {
   }
 
   drawGround(palette, physics) {
-    const c = this.ctx, w = this.width, h = this.height, path = new this.Path();
-    path.moveTo(-5, h + 5);
-    for (let px = -5; px <= w + 7; px += 4) path.lineTo(px, this.sy(physics.terrain(this.x + px / this.scale).y));
-    path.lineTo(w + 7, h + 5); path.closePath();
-    const fill = c.createLinearGradient(0, 0, w, 0); fill.addColorStop(0, palette.ground[0]); fill.addColorStop(1, palette.ground[1]); c.fillStyle = fill; c.fill(path);
-    c.strokeStyle = palette.sky[2]; c.globalAlpha = .23; c.lineWidth = 1;
-    c.beginPath(); for (let px = -5; px <= w + 7; px += 4) { const y = this.sy(physics.terrain(this.x + px / this.scale).y); if (px === -5) c.moveTo(px, y); else c.lineTo(px, y); } c.stroke(); c.globalAlpha = 1;
-    c.strokeStyle = palette.ground[0]; c.lineWidth = 1;
-    const first = Math.floor(this.x * this.scale / 3);
-    c.beginPath();
-    for (let i = first; i < first + w / 3 + 3; i++) {
-      const x = i * 3 / this.scale, px = this.sx(x), yy = this.sy(physics.terrain(x).y), h0 = 1 + sceneRandom(i + 31) * 3;
-      c.moveTo(px - 1, yy + 1); c.lineTo(px + .2, yy - h0); c.lineTo(px + 1.7, yy + 1);
-    }
-    c.stroke();
-    c.strokeStyle = palette.sky[2]; c.lineWidth = 1; c.lineCap = 'round';
-    for (let i = 1; i < this.traces.length; i++) { const a = this.traces[i - 1], b = this.traces[i]; if (b.x - a.x > .4) continue; c.globalAlpha = Math.min(.15, a.life * .05); c.beginPath(); c.moveTo(this.sx(a.x), this.sy(a.y) + 1); c.lineTo(this.sx(b.x), this.sy(b.y) + 1); c.stroke(); }
-    c.globalAlpha = 1;
+    drawSnowSurface(this.ctx,{width:this.width,height:this.height,scale:this.scale,
+      sx:x=>this.sx(x),sy:y=>this.sy(y),x:this.x,physics,palette,traces:this.traces});
   }
 
   drawRider(palette, physics, clock) {
@@ -285,15 +275,17 @@ export class SnowScene {
     c.restore();
   }
 
-  burst(player, count, power) {
-    for (let i = 0; i < count; i++) this.particles.push({x:player.x+(Math.random()-.5)*.5,y:player.y+.04,vx:player.vx*.13-(.5+Math.random()*2)*power,vy:-(.3+Math.random()*2.5)*power,life:.3+Math.random()*.5,r:.014+Math.random()*.034});
+  burst(player, count, power,physics) {
+    const along=player.balancePivot===-1?-.725:player.balancePivot===1?.725:-.4;
+    const x=player.x+along*Math.cos(player.angle),y=physics.terrain(x).y;
+    for (let i = 0; i < count; i++) this.particles.push({x:x+(Math.random()-.5)*.35,y:y-.02,vx:player.vx*.13-(.5+Math.random()*2)*power,vy:-(.3+Math.random()*2.5)*power,life:.3+Math.random()*.5,r:.014+Math.random()*.034});
     if (this.particles.length > 180) this.particles.splice(0, this.particles.length - 180);
   }
   updateParticles(dt, active) { for (const p of this.particles) if (active) { p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=7*dt;p.life-=dt; } this.particles = this.particles.filter(p=>p.life>0); }
-  drawSnow(palette) { const c=this.ctx;c.fillStyle=palette.sky[2];for(const p of this.particles){c.globalAlpha=Math.min(.4,p.life*.6);c.beginPath();c.arc(this.sx(p.x),this.sy(p.y),p.r*this.scale,0,Math.PI*2);c.fill();}c.globalAlpha=1; }
+  drawSnow(palette) { const c=this.ctx;c.fillStyle=palette.night>.5?'#c9e0f5':'#f6fcff';for(const p of this.particles){c.globalAlpha=Math.min(.65,p.life);c.beginPath();c.arc(this.sx(p.x),this.sy(p.y),p.r*this.scale,0,Math.PI*2);c.fill();}c.globalAlpha=1; }
   drawWeather(palette, clock, time, state) {
     const amount = state === 'menu' ? .12 : Math.max(.12,Math.sin(time/35-.5)); if(this.reducedMotion)return;
-    const c=this.ctx;c.fillStyle=palette.sky[2];
+    const c=this.ctx;c.fillStyle=palette.night>.5?'#cee3f2':'#f7fdff';
     for(let i=0;i<28;i++){const depth=.4+sceneRandom(i+19)*.6,x=((sceneRandom(i+70)*this.width-clock*9*depth)%(this.width+20)+this.width+20)%(this.width+20)-10,y=(sceneRandom(i+91)*this.height+clock*12*depth)%(this.height+10);c.globalAlpha=amount*depth*.3;c.fillRect(x,y,depth*1.6,depth*1.6);}c.globalAlpha=1;
   }
 }

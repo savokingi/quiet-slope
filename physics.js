@@ -1,6 +1,7 @@
 import { SnowTerrain } from './terrain.js';
 import { TrickScoring } from './tricks.js';
 import { makeRiderPose, riderCollisionShapes } from './rider-pose.js';
+import { sampleSnow } from './snow.js';
 
 const STEP = 1 / 240;
 const GRAVITY = 13;
@@ -77,6 +78,11 @@ export class SnowPhysics {
       visualLean: 0,
       visualCrouch: .22,
       airPose: 0,
+      balancePivot: 0,
+      balanceRisk: 0,
+      compaction: 0,
+      sprayIntensity: 0,
+      snow: this.snowAt(0),
       crashed: false,
       crashReason: '',
     };
@@ -108,6 +114,7 @@ export class SnowPhysics {
   }
 
   _height(x) { return this.course.height(x); }
+  snowAt(x) { return sampleSnow(this.course,x); }
 
   terrain(x) {
     const description = this.course.sample(x);
@@ -183,6 +190,29 @@ export class SnowPhysics {
     this._awardTrick(this.tricks.finishManual());this.p.manual=false;
   }
 
+  _groundAngularVelocity(dt,chord,lean,brake,snow) {
+    const p=this.p,relative=wrapAngle(p.angle-chord);
+    if(!p.balancePivot&&p.tailPress>.45&&lean<-.65)p.balancePivot=-1;
+    if(p.balancePivot===-1&&relative>-.025&&p.angularVelocity>=0&&lean>-.3)p.balancePivot=0;
+    if(p.balancePivot===1&&relative<.025&&p.angularVelocity<=0)p.balancePivot=0;
+    const baseAcceleration=(110+snow.grip*25)*wrapAngle(chord+.025*lean-p.angle)
+      -(13+snow.grip*8+snow.softness*3)*p.angularVelocity;
+    if(!p.balancePivot){p.balanceRisk=0;return p.angularVelocity+baseAcceleration*dt;}
+
+    const pose=p.riderPose;
+    const centreX=pose.hip[0]*.45+pose.shoulder[0]*.35+pose.head[0]*.2;
+    const centreY=pose.hip[1]*.45+pose.shoulder[1]*.35+pose.head[1]*.2;
+    const pivot=p.balancePivot<0?-baseHalfLength:baseHalfLength;
+    const lever=(centreX-pivot)*Math.cos(p.angle)-centreY*Math.sin(p.angle);
+    const controlTorque=lean*(brake?6:14.5);
+    const damping=.45+snow.grip*.7+snow.softness*.8+(brake?2:0);
+    // Gravity acts about the actual supporting end. Beyond the balance point it accelerates the fall.
+    const acceleration=(GRAVITY*lever+controlTorque)/6.5-damping*p.angularVelocity;
+    const margin=p.balancePivot<0?lever:-lever;
+    p.balanceRisk=clamp(1-margin/.65+Math.abs(p.angularVelocity)*.12,0,1);
+    return p.angularVelocity+acceleration*dt;
+  }
+
   update(dt, input = {}) {
     this.events = [];
     if (!(dt > 0) || !Number.isFinite(dt) || this.p.crashed) return;
@@ -207,6 +237,7 @@ export class SnowPhysics {
   _step(dt, lean, brake, jump) {
     const p = this.p;
     this.time += dt;
+    p.snow=this.snowAt(p.x);
     this._contactGrace = Math.max(0, this._contactGrace - dt);
     this._coyote = Math.max(0,this._coyote-dt);
     if(this._charging && jump){
@@ -217,7 +248,6 @@ export class SnowPhysics {
     p.grab += (Number(grabbing)-p.grab)*(1-Math.exp(-14*dt));
     const tailTarget=p.grounded&&!brake&&lean<-.65&&p.vx>2.5?1:0;
     p.tailPress+=(tailTarget-p.tailPress)*(1-Math.exp(-(tailTarget?7:11)*dt));
-    if(!tailTarget)this._finishManual();
     const pressureFlex = Math.min(.3,Math.max(0,p.pressure-1)*.12);
     const crouchTarget = p.grounded
       ? Math.max(brake ? .56 : Math.max(lean,0)*.28, this.jumpCharge*.92, pressureFlex,p.tailPress*.3)
@@ -253,6 +283,10 @@ export class SnowPhysics {
     const speed = p.vx*metric;
     const normal = GRAVITY/metric - speed*speed*surface.curvature;
     p.pressure=clamp(normal/GRAVITY,0,3);
+    const snow=p.snow;
+    p.compaction+=(snow.softness*clamp(p.pressure/1.6,0,1)-p.compaction)*(1-Math.exp(-8*dt));
+    const noseLoad=clamp(.45+lean*.4+wrapAngle(p.angle-surface.angle)*.8,0,1.2);
+    p.sprayIntensity=clamp(snow.weights.powder*(.25+Math.abs(speed)*.055)+Number(brake)*snow.grip*.5+p.compaction*.18,0,1);
     // Snow can push the base, but cannot pull it down over a convex crest.
     if(this._contactGrace===0 && Math.abs(p.vx)>1 && normal<0){
       const freeAngle=p.angle+this._airAngularVelocity(dt,p.x,p.angle,p.angularVelocity,lean)*dt;
@@ -264,9 +298,9 @@ export class SnowPhysics {
       }
     }
     const slopeForce = GRAVITY * surface.slope / metric;
-    const snowDrag = surface.kind==='powder'?1.2:1;
-    const resistance = 0.12 + this._profile.drag * speed * speed * (1-p.crouch*.42)*snowDrag;
-    const braking = brake ? 3.8 + Math.abs(speed) * 0.18 : 0;
+    const plough=snow.tipResistance*(.25+noseLoad)*(Math.abs(speed)/7)*(1-p.compaction*.18);
+    const resistance = snow.drag + this._profile.drag*speed*speed*(snow.speedDrag/.010)*(1-p.crouch*.32)+plough;
+    const braking = brake ? (3.8+Math.abs(speed)*.18)*snow.brake : 0;
     const direction = Math.abs(speed) > 0.01 ? Math.sign(speed) : Math.sign(slopeForce);
     let acceleration = slopeForce - direction * (resistance + braking);
     if (Math.abs(speed) < 0.04 && Math.abs(slopeForce) <= resistance + braking) acceleration = -speed / dt;
@@ -281,8 +315,7 @@ export class SnowPhysics {
       this._height(targetX + baseHalfLength) - this._height(targetX - baseHalfLength),
       baseHalfLength * 2,
     );
-    const angularError = wrapAngle(chord + .065 * lean - .24*p.tailPress - p.angle);
-    p.angularVelocity += (121 * angularError - 22 * p.angularVelocity) * dt;
+    p.angularVelocity=this._groundAngularVelocity(dt,chord,lean,brake,snow);
     const nextAngle=p.angle+p.angularVelocity*dt;
     const nextY = this.supportY(nextX, nextAngle);
     const oldX=p.x,oldY=p.y,oldAngle=p.angle;
@@ -303,13 +336,20 @@ export class SnowPhysics {
     p.vx = nextVx;
     const cosine=Math.cos(p.angle),sine=Math.sin(p.angle);
     const gap=along=>this._height(p.x+along*cosine-baseCenterY*sine)-(p.y+along*sine+baseCenterY*cosine+BOARD_RADIUS);
-    p.manual=lean<-.65&&!brake&&p.tailPress>.7&&p.vx>2.5&&gap(-baseHalfLength)<.09&&gap(baseHalfLength)>.16;
-    if(p.manual)this.tricks.manual(dt,Math.max(0,p.x-oldX));else this._finishManual();
+    p.manual=p.balancePivot===-1&&p.vx>2.5&&gap(-baseHalfLength)<.09&&gap(baseHalfLength)>.16;
+    if(p.balancePivot&&Math.abs(wrapAngle(p.angle-nextSurface.angle))>.85)this.tricks.cancelManual();
+    else if(p.manual)this.tricks.manual(dt,Math.max(0,p.x-oldX));
+    else if(p.balancePivot){
+      this.tricks.manual(0,0);
+    }
+    else this._finishManual();
   }
 
   _takeOff() {
-    this._finishManual();
+    if(this.p.balancePivot&&this.p.balanceRisk>=.95){this.tricks.cancelManual();this.p.manual=false;}
+    else this._finishManual();
     this.p.grounded = false;
+    this.p.balancePivot=0;this.p.balanceRisk=0;
     this.airTime = 0;
     this.tricks.beginAir(this.p.angle);
     this._refreshRiderPose();
@@ -376,12 +416,15 @@ export class SnowPhysics {
 
   _land(surface, impact) {
     const p = this.p;
-    const error = Math.abs(wrapAngle(p.angle - surface.angle));
+    const relative=wrapAngle(p.angle-surface.angle),error=Math.abs(relative);
+    const snow=this.snowAt(p.x);p.snow=snow;
     p.y = this.supportY(p.x, p.angle);
     const airtime = this.airTime;
     p.grounded = true;
-    p.angularVelocity *= 0.13;
-    p.crouch = Math.max(p.crouch, clamp(0.34 + impact * 0.06, 0.34, 0.88));
+    p.angularVelocity *= clamp(.2+error*.55+(1-snow.grip)*.18-snow.softness*.1,.12,.85);
+    p.balancePivot=error>.28?Math.sign(relative):0;
+    p.compaction=Math.max(p.compaction,snow.softness*clamp(impact/10,0,1));
+    p.crouch = Math.max(p.crouch, clamp(.34+impact*.05+snow.softness*.1,.34,.9));
     const tangentSpeed=p.vx*Math.cos(surface.angle)+p.vy*Math.sin(surface.angle);
     p.vx = clamp(tangentSpeed*Math.cos(surface.angle),-this._profile.maxSpeed,this._profile.maxSpeed)
       * (1-clamp(error*.09+Math.max(0,impact-8)*.022,0,.32));
@@ -393,6 +436,6 @@ export class SnowPhysics {
     const body=this.bodyContact(p.x,p.y,p.angle);
     if(body.clearance<=BODY_SKIN){this._crashBody(body);return;}
     if(airtime>.14)this.events.push({type:'land',impact});
-    this._awardTrick(this.tricks.land({angle:p.angle,error,impact,airtime}));
+    this._awardTrick(this.tricks.land({angle:p.angle,error,impact:impact*(1-.28*snow.softness),airtime}));
   }
 }
