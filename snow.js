@@ -27,3 +27,23 @@ export function sampleSnow(course,x){
   }
   return result;
 }
+
+// Stateful contact with the soft top layer, edge traction and a loaded firm base.
+// The outputs describe forces/penetration; they never decide whether a rider falls.
+export function snowContactStep(snow,{speed,lean,brake,pressure,charge=0,noseSink=0,edgeSlip=0,springLoad=0,dt}) {
+  const limit=(value,min=0,max=1)=>Math.min(max,Math.max(min,value));
+  const powder=snow.weights?.powder??Number(snow.kind==='powder');
+  const ice=snow.weights?.ice??Number(snow.kind==='ice');
+  const packed=snow.weights?.packed??Number(snow.kind==='packed');
+  const velocity=Math.abs(speed);
+  const sinkTarget=powder*limit(.015+Math.max(lean,0)*.175+Math.max(pressure-1,0)*.025
+    -Math.max(-lean,0)*.20-velocity*.004,0,snow.depth*.95);
+  const sink=Math.min(powder*snow.depth*.95,noseSink+(sinkTarget-noseSink)*(-Math.expm1(-(sinkTarget>noseSink?4:7)*dt)));
+  const demand=Number(brake)*(.30+velocity*.045)+Math.abs(lean)*.25;
+  const slipTarget=ice*limit(demand-.20);
+  const slip=edgeSlip+(slipTarget-edgeSlip)*(-Math.expm1(-(slipTarget>edgeSlip?5:3)*dt));
+  const springTarget=packed*limit(charge*.85+Math.max(pressure-1,0)*.3);
+  const spring=springLoad+(springTarget-springLoad)*(-Math.expm1(-8*dt));
+  const noseDrag=powder*limit(sink/.18)**2*(.45+velocity*velocity*.032);
+  return {noseSink:sink,edgeSlip:slip,springLoad:spring,noseDrag};
+}

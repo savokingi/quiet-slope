@@ -76,16 +76,21 @@ export class SnowScene {
 
   camera(dt, physics, state) {
     const p = physics.p, w = this.width, h = this.height, s = this.scale;
-    const focusX = p.x;
-    const lookAhead=sceneClamp((Number(p.vx)||7)*.65,3,8);
+    const mass=physics.massMotion();
+    const focusX = mass.x;
+    const lookAhead=sceneClamp((Number(mass.vx)||7)*.65,3,8);
     const surface = physics.terrain(focusX), ahead = physics.terrain(focusX + lookAhead);
-    const airborneLift = p.grounded ? 0 : Math.max(-h*.13/s,Math.min(0,p.y-surface.y)*.3);
+    const airborneLift = p.grounded||p.onObstacle ? 0 : Math.max(-h*.13/s,Math.min(0,mass.y+.95-surface.y)*.3);
     const focusY = surface.y + airborneLift + sceneClamp(ahead.y - surface.y, -1.5, 2) * .4;
     const anchor = state === 'menu' ? .53 : .30;
     const screenGround = state === 'menu' ? .78 : w < h ? .69 : .73;
-    const targetX = focusX - w * anchor / s, targetY = focusY - h * screenGround / s;
+    const airborne=!p.grounded&&!p.onObstacle;
+    const bounds=airborne?physics.riderBounds():null;
+    const targetX = focusX - w * anchor / s;
+    const targetY = Math.min(focusY - h * screenGround / s,bounds?bounds.top-h*.13/s:Infinity);
     if (!this.ready) { this.x = targetX; this.y = targetY; this.ready = true; }
-    else { this.x = sceneMix(this.x, targetX, sceneEase(8, dt)); this.y = sceneMix(this.y, targetY, sceneEase(3.2, dt)); }
+    else { this.x = sceneMix(this.x, targetX, sceneEase(8, dt)); this.y = sceneMix(this.y, targetY, sceneEase(airborne?7:3.2, dt)); }
+    if(bounds)this.y=Math.min(this.y,bounds.top-18/s);
     this.elevation = (this.y + h * screenGround / s) - focusX * (physics.grade ?? .12);
   }
 
@@ -103,7 +108,7 @@ export class SnowScene {
       const spray=p.sprayIntensity||0;
       if (sceneRandom(Math.floor(clock * 1000)) < dt*(12+spray*65)) this.burst(p,1+Math.floor(spray*3),.3+spray*.8,physics);
       const last = this.traces.at(-1);
-      if (!last || p.x - last.x > .12) {this.traces.push({x:p.x,y:physics.terrain(p.x).y,life:6,kind:p.snow.kind,pressure:sceneClamp(p.pressure/2,0,1),breakBefore:this._traceBreak});this._traceBreak=false;}
+      if (!last || p.x - last.x > .12) {this.traces.push({x:p.x,y:physics.terrain(p.x).y,life:6,kind:p.snow.kind,noseSink:p.noseSink,slip:p.edgeSlip,pressure:sceneClamp(p.pressure/2,0,1),breakBefore:this._traceBreak});this._traceBreak=false;}
     }else if(!p.grounded)this._traceBreak=true;
     if(running&&p.grinding&&sceneRandom(Math.floor(clock*1000)+17)<dt*32)this.burst(p,1,.22,physics);
     if (running) for (const t of this.traces) t.life -= dt;
@@ -116,7 +121,9 @@ export class SnowScene {
     this.drawLight(palette, .12);
     drawCourseObstacles(c,{items:physics.obstaclesBetween(this.x-5,this.x+this.width/this.scale+5),sx:x=>this.sx(x),sy:y=>this.sy(y),scale:this.scale,palette,physics});
     this.drawSnow(palette);
+    const snowCover=this.captureNoseSnow(physics);
     this.drawRider(palette, physics, clock);
+    this.coverBuriedNose(snowCover,physics);
     this.drawWeather(palette, clock, physics.time, state);
     return { riderHeight: Math.round((2.085 - .4 * this.poseCrouch) * this.scale), ink: palette.ink, night: palette.night, offsets: [.025,.075,.18,.37,.7].map(speed => (this.x * this.scale * speed).toFixed(1)) };
   }
@@ -280,8 +287,40 @@ export class SnowScene {
     c.restore();
   }
 
+  captureNoseSnow(physics) {
+    const p=physics.p;
+    if(!p.grounded||p.noseSink<.008||Math.cos(p.angle)<.3)return null;
+    const from=p.x+.10,to=p.x+BOARD_GEOMETRY.halfLength*Math.cos(p.angle)+.18;
+    const left=Math.max(0,Math.floor(this.sx(from))),right=Math.min(this.width,Math.ceil(this.sx(to)));
+    const top=Math.max(0,Math.floor(Math.min(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))-3));
+    const bottom=Math.min(this.height,Math.ceil(Math.max(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))+.32*this.scale));
+    const width=right-left,height=bottom-top;
+    if(width<=0||height<=0)return null;
+    const pixelWidth=Math.ceil(width*this.dpr),pixelHeight=Math.ceil(height*this.dpr);
+    if(!this.snowCover)this.snowCover=this.makeCanvas(pixelWidth,pixelHeight);
+    if(this.snowCover.width!==pixelWidth)this.snowCover.width=pixelWidth;
+    if(this.snowCover.height!==pixelHeight)this.snowCover.height=pixelHeight;
+    const c=this.snowCover.getContext('2d');
+    c.clearRect(0,0,pixelWidth,pixelHeight);
+    c.drawImage(this.ctx.canvas,left*this.dpr,top*this.dpr,pixelWidth,pixelHeight,0,0,pixelWidth,pixelHeight);
+    return {from,to,left,top,width,height,bottom};
+  }
+
+  coverBuriedNose(patch,physics) {
+    if(!patch)return;
+    const c=this.ctx;
+    c.save();c.beginPath();
+    for(let i=0;i<=16;i++){
+      const x=patch.from+(patch.to-patch.from)*i/16,y=physics.terrain(x).y;
+      if(i===0)c.moveTo(this.sx(x),this.sy(y));else c.lineTo(this.sx(x),this.sy(y));
+    }
+    c.lineTo(patch.left+patch.width,patch.bottom);c.lineTo(patch.left,patch.bottom);c.closePath();c.clip();
+    c.drawImage(this.snowCover,0,0,this.snowCover.width,this.snowCover.height,patch.left,patch.top,patch.width,patch.height);
+    c.restore();
+  }
+
   burst(player, count, power,physics) {
-    const along=player.balancePivot===-1?-.725:player.balancePivot===1?.725:-.4;
+    const along=player.noseSink>.035?.7:player.balancePivot===-1?-.725:player.balancePivot===1?.725:-.4;
     const x=player.x+along*Math.cos(player.angle)*(player.riderPose?.boardScale??1);
     const y=player.grinding?player.y+.035:physics.terrain(x).y;
     for (let i = 0; i < count; i++) this.particles.push({x:x+(Math.random()-.5)*.35,y:y-.02,vx:player.vx*.13-(.5+Math.random()*2)*power,vy:-(.3+Math.random()*2.5)*power,life:.3+Math.random()*.5,r:.014+Math.random()*.034});

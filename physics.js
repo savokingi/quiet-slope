@@ -1,9 +1,10 @@
 import { SnowTerrain } from './terrain.js';
 import { TrickScoring } from './tricks.js';
 import { makeRiderPose, riderCollisionShapes, riderBoardScale } from './rider-pose.js';
-import { sampleSnow } from './snow.js';
+import { sampleSnow, snowContactStep } from './snow.js';
 import { CourseObstacles, obstacleGrindSurface } from './obstacles.js';
 import { capsuleSeparation } from './collision.js';
+import { riderMassProperties, airRotationStep } from './air-motion.js';
 
 const STEP = 1 / 240;
 const GRAVITY = 13;
@@ -66,6 +67,7 @@ export class SnowPhysics {
     this.course = new SnowTerrain(seed, this.profile, this._profile.grade);
     this.obstacles = new CourseObstacles(this.course);
     this._boardScale=1;
+    this.p=null;
     const start = this.terrain(0);
     this.p = {
       x: 0,
@@ -74,6 +76,7 @@ export class SnowPhysics {
       vy: this._profile.startSpeed * start.slope,
       angle: start.angle,
       angularVelocity: 0,
+      spinLoad: 0,
       grounded: true,
       crouch: 0,
       grab: 0,
@@ -81,6 +84,7 @@ export class SnowPhysics {
       tailPress: 0,
       manual: false,
       grinding: false,
+      onObstacle: false,
       grindTurn: 0,
       grindBalance: 0,
       visualLean: 0,
@@ -89,6 +93,10 @@ export class SnowPhysics {
       balancePivot: 0,
       balanceRisk: 0,
       compaction: 0,
+      noseSink: 0,
+      noseDrag: 0,
+      edgeSlip: 0,
+      springLoad: 0,
       sprayIntensity: 0,
       snow: this.snowAt(0),
       crashed: false,
@@ -110,6 +118,8 @@ export class SnowPhysics {
     this._grindCooldown=0;this._grindItem=null;this._grindBalanceVelocity=0;
     this._airOriginGrind=null;
     this._scoredGrinds=new Set();
+    this._landableLogs=new Set();
+    this._airSteering=0;
     this._refreshRiderPose();
   }
 
@@ -130,6 +140,36 @@ export class SnowPhysics {
   snowAt(x) { return sampleSnow(this.course,x); }
   obstaclesBetween(left,right) { return this.hazardsEnabled?this.obstacles.between(left,right):[]; }
 
+  _solidObstacles(left,right) {
+    return this.obstaclesBetween(left,right).filter(item=>item.kind!=='log'
+      ||!this.p.grounded&&(this._grindItem?.id===item.id||this._landableLogs.has(item.id)));
+  }
+
+  _armLogLandings(x,y,angle) {
+    if(this.p.grounded||this.p.onObstacle)return;
+    for(const item of this.obstaclesBetween(x-1.1,x+1.1)){
+      if(item.kind!=='log'||this._landableLogs.has(item.id))continue;
+      const support=this._grindSupport(x,angle,item);
+      if(!support||y>=support.y-.000001)continue;
+      const cos=Math.cos(angle),sin=Math.sin(angle),metric=Math.hypot(1,support.slope);
+      const top=this._obstacleTop(item,(item.a[0]+item.b[0])*.5);
+      let clear=true;
+      for(const shape of this._bodyShapes)for(const point of [shape.a,shape.b]){
+        const px=x+point[0]*cos-point[1]*sin,py=y+point[0]*sin+point[1]*cos;
+        if((top.y+support.slope*(px-(item.a[0]+item.b[0])*.5)-py)/metric-shape.radius<BODY_SKIN)clear=false;
+      }
+      if(clear)this._landableLogs.add(item.id);
+    }
+  }
+
+  _obstacleTop(item,x) {
+    if(item.kind==='log'){
+      const slope=(item.b[1]-item.a[1])/(item.b[0]-item.a[0]),shift=item.radius*slope/Math.hypot(1,slope);
+      if(x<item.a[0]+shift||x>item.b[0]+shift)return null;
+    }
+    return obstacleGrindSurface(item,x);
+  }
+
   terrain(x) {
     const description = this.course.sample(x);
     const y = this._height(x);
@@ -149,28 +189,67 @@ export class SnowPhysics {
     for (const [along, down] of BOARD_PROFILE) {
       const sampleX = x + along * this._boardScale * cosine - down * sine;
       const sampleY = along * this._boardScale * sine + down * cosine;
+      const burial=(this.p?.noseSink||0)*clamp((along/baseHalfLength+.3)/1.3,0,1)**2;
       const snowY = Math.min(
         this._height(sampleX) - BOARD_RADIUS,
         this._height(sampleX - radiusX) - radiusY,
         this._height(sampleX + radiusX) - radiusY,
-      );
+      )+burial;
       y = Math.min(y, snowY - sampleY);
     }
     return y - CONTACT_MARGIN;
   }
 
-  _refreshRiderPose() {
+  _refreshRiderPose(preserveCentre=false) {
     const p=this.p;
+    const oldMass=p.massProperties,oldMotion=oldMass?this.massMotion():null;
     this._boardScale=riderBoardScale(p.grindTurn);
     p.riderPose=makeRiderPose({crouch:p.visualCrouch,lean:p.visualLean,air:p.airPose,
-      speed:p.vx,clock:this.time,charge:this.jumpCharge,grab:p.grab,tailPress:p.tailPress,grind:p.grindTurn,boardGeometry:BOARD_GEOMETRY});
+      speed:oldMotion?.vx??p.vx,clock:this.time,charge:this.jumpCharge,grab:p.grab,tailPress:p.tailPress,grind:p.grindTurn,boardGeometry:BOARD_GEOMETRY});
     this._bodyShapes=riderCollisionShapes(p.riderPose);
+    p.massProperties=riderMassProperties(p.riderPose);
+    if(preserveCentre&&oldMotion&&!p.grounded&&!p.onObstacle){
+      p.angularVelocity=clamp(p.angularVelocity*oldMass.inertia/p.massProperties.inertia,-14,14);
+      const {x,y}=this._massOffset(p.angle);
+      p.x=oldMotion.x-x;p.y=oldMotion.y-y;
+      p.vx=oldMotion.vx+p.angularVelocity*y;p.vy=oldMotion.vy-p.angularVelocity*x;
+    }
   }
 
-  bodyContact(x=this.p.x,y=this.p.y,angle=this.p.angle) {
+  _massOffset(angle=this.p.angle) {
+    const mass=this.p.massProperties,cos=Math.cos(angle),sin=Math.sin(angle);
+    return {x:mass.x*cos-mass.y*sin,y:mass.x*sin+mass.y*cos};
+  }
+
+  massMotion() {
+    const p=this.p,r=this._massOffset();
+    return {x:p.x+r.x,y:p.y+r.y,vx:p.vx-p.angularVelocity*r.y,vy:p.vy+p.angularVelocity*r.x};
+  }
+
+  riderBounds() {
+    const p=this.p,cos=Math.cos(p.angle),sin=Math.sin(p.angle);
+    let top=Infinity,bottom=-Infinity;
+    for(const shape of this._bodyShapes)for(const point of [shape.a,shape.b]){
+      const y=p.y+point[0]*sin+point[1]*cos;
+      top=Math.min(top,y-shape.radius);bottom=Math.max(bottom,y+shape.radius);
+    }
+    for(const [along,down] of BOARD_PROFILE){
+      const y=p.y+along*this._boardScale*sin+down*cos;
+      top=Math.min(top,y-BOARD_RADIUS);bottom=Math.max(bottom,y+BOARD_RADIUS);
+    }
+    return {top,bottom};
+  }
+
+  projectAir(time,omega=this.p.angularVelocity) {
+    const p=this.p,mass=this.massMotion(),angle=p.angle+omega*time,r=this._massOffset(angle);
+    return {x:mass.x+mass.vx*time-r.x,y:mass.y+mass.vy*time+.5*GRAVITY*time*time-r.y,angle,
+      vx:mass.vx+omega*r.y,vy:mass.vy+GRAVITY*time-omega*r.x};
+  }
+
+  bodyContact(x=this.p.x,y=this.p.y,angle=this.p.angle,motion=this.p) {
     const cos=Math.cos(angle),sin=Math.sin(angle);
     let clearance=Infinity,part='body',nx=0,ny=-1,obstacle=null;
-    const obstacles=this.obstaclesBetween(x-3,x+3);
+    const obstacles=this._solidObstacles(x-3,x+3);
     for(const shape of this._bodyShapes){
       const ax=shape.a[0]*cos-shape.a[1]*sin,ay=shape.a[0]*sin+shape.a[1]*cos;
       const bx=shape.b[0]*cos-shape.b[1]*sin,by=shape.b[0]*sin+shape.b[1]*cos;
@@ -183,6 +262,18 @@ export class SnowPhysics {
         }
       }
       for(const item of obstacles){
+        if(item.kind==='log'){
+          for(let i=0;i<=count;i++){
+            const t=i/count,rx=ax+(bx-ax)*t,ry=ay+(by-ay)*t,cx=x+rx,cy=y+ry;
+            const top=this._obstacleTop(item,cx);if(!top)continue;
+            const metric=Math.hypot(1,top.slope),normalX=top.slope/metric,normalY=-1/metric;
+            const normalSpeed=(motion.vx-motion.angularVelocity*ry)*normalX+(motion.vy+motion.angularVelocity*rx)*normalY;
+            if(!this.p.onObstacle&&normalSpeed>=0)continue;
+            const gap=(top.y-cy)/metric-shape.radius;
+            if(gap<clearance){clearance=gap;part=shape.part;nx=normalX;ny=normalY;obstacle=item;}
+          }
+          continue;
+        }
         const contact=capsuleSeparation([x+ax,y+ay],[x+bx,y+by],shape.radius,item.a,item.b,item.radius);
         if(contact.clearance<clearance){clearance=contact.clearance;part=shape.part;nx=contact.nx;ny=contact.ny;obstacle=item;}
       }
@@ -190,13 +281,20 @@ export class SnowPhysics {
     return {clearance,part,nx,ny,obstacle};
   }
 
-  boardContact(x=this.p.x,y=this.p.y,angle=this.p.angle){
-    const items=this.obstaclesBetween(x-1.1,x+1.1),cos=Math.cos(angle),sin=Math.sin(angle);
+  boardContact(x=this.p.x,y=this.p.y,angle=this.p.angle,motion=this.p){
+    const items=this._solidObstacles(x-1.1,x+1.1),cos=Math.cos(angle),sin=Math.sin(angle);
     let result={clearance:Infinity};
     for(const [along,down] of BOARD_PROFILE){
       const point=[x+along*this._boardScale*cos-down*sin,y+along*this._boardScale*sin+down*cos];
       for(const obstacle of items){
-        const contact=capsuleSeparation(point,point,BOARD_RADIUS,obstacle.a,obstacle.b,obstacle.radius);
+        let contact;
+        if(obstacle.kind==='log'){
+          const top=this._obstacleTop(obstacle,point[0]);if(!top)continue;
+          const metric=Math.hypot(1,top.slope),nx=top.slope/metric,ny=-1/metric;
+          const normalSpeed=(motion.vx-motion.angularVelocity*(point[1]-y))*nx+(motion.vy+motion.angularVelocity*(point[0]-x))*ny;
+          if(!this.p.onObstacle&&normalSpeed>=0)continue;
+          contact={clearance:(top.y-point[1])/metric-BOARD_RADIUS,nx,ny};
+        }else contact=capsuleSeparation(point,point,BOARD_RADIUS,obstacle.a,obstacle.b,obstacle.radius);
         // Canvas projects the round stroke into an ellipse when the board yaws.
         const localNX=contact.nx*cos+contact.ny*sin,localNY=-contact.nx*sin+contact.ny*cos;
         contact.clearance+=BOARD_RADIUS*(1-Math.hypot(this._boardScale*localNX,localNY));
@@ -207,17 +305,16 @@ export class SnowPhysics {
   }
 
   _hitObstacle(contact){
-    const p=this.p,pose=p.riderPose,cos=Math.cos(p.angle),sin=Math.sin(p.angle);
-    const localX=pose.hip[0]*.45+pose.shoulder[0]*.35+pose.head[0]*.2;
-    const localY=pose.hip[1]*.45+pose.shoulder[1]*.35+pose.head[1]*.2;
+    const p=this.p,cos=Math.cos(p.angle),sin=Math.sin(p.angle);
+    const {x:localX,y:localY,inertia}=p.massProperties;
     const cx=localX*cos-localY*sin,cy=localX*sin+localY*cos;
     const lever=(contact.rx-cx)*contact.ny-(contact.ry-cy)*contact.nx;
     const normalSpeed=(p.vx-p.angularVelocity*contact.ry)*contact.nx+(p.vy+p.angularVelocity*contact.rx)*contact.ny;
     if(normalSpeed<0){
-      const impulse=-normalSpeed*1.02/(1+lever*lever/1.1);
+      const impulse=-normalSpeed*1.02/(1+lever*lever/inertia);
       const centreVX=p.vx-p.angularVelocity*cy+contact.nx*impulse;
       const centreVY=p.vy+p.angularVelocity*cx+contact.ny*impulse;
-      p.angularVelocity+=lever*impulse/1.1;
+      p.angularVelocity+=lever*impulse/inertia;
       p.vx=centreVX+p.angularVelocity*cy;p.vy=centreVY-p.angularVelocity*cx;
     }
     const correction=Math.max(0,CONTACT_MARGIN+.002-contact.clearance);
@@ -235,7 +332,7 @@ export class SnowPhysics {
     const correction=Math.max(0,BODY_SKIN-contact.clearance);
     p.x+=(contact.nx||0)*correction;p.y+=(contact.ny??-1)*correction;
     p.crashed=true;p.crashReason=contact.obstacle?`Удар о препятствие: ${contact.obstacle.label}`:'Райдер коснулся снега';
-    p.vx=0;p.vy=0;p.angularVelocity=0;p.manual=false;p.grinding=false;this._grindItem=null;
+    p.vx=0;p.vy=0;p.angularVelocity=0;p.manual=false;p.grinding=false;p.onObstacle=false;this._grindItem=null;
     this.tricks.crash();
     this.events.push({type:'crash',text:p.crashReason,bodyPart:contact.part,obstacle:contact.obstacle?.label,impact:Math.hypot(vx,vy),vx,vy});
   }
@@ -257,8 +354,9 @@ export class SnowPhysics {
     if(!p.balancePivot&&p.tailPress>.45&&lean<-.65&&relative<.08)p.balancePivot=-1;
     if(p.balancePivot===-1&&relative>-.025&&p.angularVelocity>=0&&lean>-.3)p.balancePivot=0;
     if(p.balancePivot===1&&relative<.025&&p.angularVelocity<=0)p.balancePivot=0;
-    const baseAcceleration=(110+snow.grip*25)*wrapAngle(chord+.025*lean-p.angle)
-      -(13+snow.grip*8+snow.softness*3)*p.angularVelocity;
+    const sinkAngle=Math.atan(p.noseSink/(baseHalfLength*2));
+    const baseAcceleration=(110+snow.grip*25)*(1-p.edgeSlip*.65)*wrapAngle(chord+sinkAngle+.025*lean-p.angle)
+      -(13+snow.grip*8+snow.softness*3)*(1-p.edgeSlip*.5)*p.angularVelocity;
     if(!p.balancePivot){p.balanceRisk=0;return p.angularVelocity+baseAcceleration*dt;}
 
     const pose=p.riderPose;
@@ -266,7 +364,7 @@ export class SnowPhysics {
     const centreY=pose.hip[1]*.45+pose.shoulder[1]*.35+pose.head[1]*.2;
     const pivot=p.balancePivot<0?-baseHalfLength:baseHalfLength;
     const lever=(centreX-pivot)*Math.cos(p.angle)-centreY*Math.sin(p.angle);
-    const controlTorque=lean*(brake?6:14.5);
+    const controlTorque=lean*(brake?6:14.5)+p.noseDrag*1.3;
     const damping=.45+snow.grip*.7+snow.softness*.8+(brake?2:0);
     // Gravity acts about the actual supporting end. Beyond the balance point it accelerates the fall.
     const acceleration=(GRAVITY*lever+controlTorque)/6.5-damping*p.angularVelocity;
@@ -280,7 +378,7 @@ export class SnowPhysics {
     if (!(dt > 0) || !Number.isFinite(dt) || this.p.crashed) return;
     const jump = Boolean(input.jump);
     const pressed = (jump && !this._jumpHeld) || input.jumpPressed;
-    if (pressed && jump && (this.p.grounded||this.p.grinding) && !this._charging) { this._charging = true; this.jumpCharge = 0; }
+    if (pressed && jump && (this.p.grounded||this.p.onObstacle) && !this._charging) { this._charging = true; this.jumpCharge = 0; }
     if ((pressed && !jump) || (!jump && this._jumpHeld && this._charging)) {
       this._bufferedJump = JUMP_BUFFER;
       this._bufferedPower = this.jumpCharge;
@@ -303,36 +401,40 @@ export class SnowPhysics {
     this._obstacleCooldown=Math.max(0,this._obstacleCooldown-dt);
     this._grindCooldown=Math.max(0,this._grindCooldown-dt);
     p.snow=this.snowAt(p.x);
+    if(!p.grounded){p.noseSink=Math.min(p.snow.weights.powder*p.snow.depth*.95,p.noseSink*Math.exp(-9*dt));p.noseDrag=0;p.edgeSlip*=Math.exp(-3*dt);}
     this._contactGrace = Math.max(0, this._contactGrace - dt);
     this._coyote = Math.max(0,this._coyote-dt);
-    if((p.grounded||p.grinding)&&jump&&!this._charging){this._charging=true;this.jumpCharge=clamp(Math.max(this.jumpCharge,p.crouch/.92),0,1);}
+    if((p.grounded||p.onObstacle)&&jump&&!this._charging){this._charging=true;this.jumpCharge=clamp(Math.max(this.jumpCharge,p.crouch/.92),0,1);}
     if(this._charging && jump){
-      if(p.grounded||p.grinding||this._coyote>0)this.jumpCharge=Math.min(1,this.jumpCharge+dt/.6);
+      if(p.grounded||p.onObstacle||this._coyote>0)this.jumpCharge=Math.min(1,this.jumpCharge+dt/.6);
       else {this._charging=false;this.jumpCharge=0;}
     }
-    const grabbing = !p.grounded && !p.grinding && !this._grindHeld && jump && !this._charging && this.airTime>.09;
+    const grabbing = !p.grounded && !p.onObstacle && !this._grindHeld && jump && !this._charging && this.airTime>.09;
     p.grab += (Number(grabbing)-p.grab)*(1-Math.exp(-14*dt));
     const tailTarget=p.grounded&&!brake&&lean<-.65&&p.vx>2.5?1:0;
     p.tailPress+=(tailTarget-p.tailPress)*(1-Math.exp(-(tailTarget?7:11)*dt));
     const pressureFlex = Math.min(.3,Math.max(0,p.pressure-1)*.12);
-    const crouchTarget = p.grounded||p.grinding
+    const crouchTarget = p.grounded||p.onObstacle
       ? Math.max(brake ? .56 : Math.max(lean,0)*.28, this.jumpCharge*.92, pressureFlex,p.tailPress*.3)
       : .28+p.grab*.58;
     p.crouch += (crouchTarget - p.crouch) * (1 - Math.exp(-9 * dt));
     p.visualLean+=(lean-p.visualLean)*(1-Math.exp(-8*dt));
     p.visualCrouch+=(.22+.72*p.crouch-p.visualCrouch)*(1-Math.exp(-12*dt));
-    p.airPose+=(Number(!p.grounded&&!p.grinding)-p.airPose)*(1-Math.exp(-12*dt));
-    const turnTarget=p.grinding||(!p.grounded&&this._grindHeld&&this._grindCooldown===0)?1:0;
+    p.airPose+=(Number(!p.grounded&&!p.onObstacle)-p.airPose)*(1-Math.exp(-12*dt));
+    const turnTarget=!p.grounded&&this._grindHeld&&this._grindCooldown===0?1:0;
     p.grindTurn+=(turnTarget-p.grindTurn)*(1-Math.exp(-11*dt));
-    this._refreshRiderPose();
+    p.spinLoad+=((p.grounded||p.onObstacle?lean*Math.max(.25,this.jumpCharge):0)-p.spinLoad)*(1-Math.exp(-9*dt));
+    this._refreshRiderPose(true);
+    this._armLogLandings(p.x,p.y,p.angle);
     const touching=this.bodyContact(p.x,p.y,p.angle);
     if(touching.clearance<=BODY_SKIN){this._crashBody(touching);return;}
 
     let movedOnGrind=false;
-    if(p.grinding){this._moveOnGrind(dt,lean,brake);movedOnGrind=true;}
+    if(p.onObstacle){this._moveOnGrind(dt,lean,brake);movedOnGrind=true;}
     if(!movedOnGrind&&this._bufferedJump>0&&(p.grounded||this._coyote>0)){
       const surface = this.terrain(p.x);
-      const impulse=JUMP_SPEED*(.78+this._bufferedPower*.55);
+      const impulse=(JUMP_SPEED*(.78+this._bufferedPower*.55)+p.springLoad*.55)
+        *(1-p.snow.weights.powder*.07-clamp(p.noseSink/.22,0,1)*.25-p.edgeSlip*.1);
       this._bufferedJump=0;this._coyote=0;
       p.vx = clamp(p.vx+Math.sin(surface.angle)*impulse*.22,-this._profile.maxSpeed,this._profile.maxSpeed);
       p.vy = Math.min(p.vy,p.vx*surface.slope)-impulse*Math.cos(surface.angle);
@@ -341,9 +443,9 @@ export class SnowPhysics {
       this._takeOff();
       this.events.push({ type: 'jump', text: this._bufferedPower>.4?'Олли':'Прыжок', power:this._bufferedPower });
     } else if(!movedOnGrind&&p.grounded) this._moveOnSnow(dt,this.terrain(p.x),lean,brake);
-    if (!movedOnGrind&&!p.grounded&&!p.grinding) this._moveInAir(dt, lean, brake);
+    if (!movedOnGrind&&!p.grounded&&!p.onObstacle) this._moveInAir(dt, lean, brake);
     this._bufferedJump = Math.max(0, this._bufferedJump - dt);
-    this.distance = Math.max(this.distance, p.x);
+    this.distance = Math.max(this.distance, this.massMotion().x);
     this.tricks.tick(dt,{linking:!p.grounded||p.manual||p.grinding});
   }
 
@@ -354,12 +456,16 @@ export class SnowPhysics {
     const normal = GRAVITY/metric - speed*speed*surface.curvature;
     p.pressure=clamp(normal/GRAVITY,0,3);
     const snow=p.snow;
+    Object.assign(p,snowContactStep(snow,{speed,lean,brake,pressure:p.pressure,charge:this.jumpCharge,
+      noseSink:p.noseSink,edgeSlip:p.edgeSlip,springLoad:p.springLoad,dt}));
+    if(p.noseSink>.13&&Math.abs(speed)>4&&lean>.7)p.balancePivot=1;
     p.compaction+=(snow.softness*clamp(p.pressure/1.6,0,1)-p.compaction)*(1-Math.exp(-8*dt));
     const noseLoad=clamp(.45+lean*.4+wrapAngle(p.angle-surface.angle)*.8,0,1.2);
-    p.sprayIntensity=clamp(snow.weights.powder*(.25+Math.abs(speed)*.055)+Number(brake)*snow.grip*.5+p.compaction*.18,0,1);
+    p.sprayIntensity=clamp(snow.weights.powder*(.25+Math.abs(speed)*.055+p.noseSink*3)
+      +Number(brake)*snow.grip*.5+p.compaction*.18,0,1);
     // Snow can push the base, but cannot pull it down over a convex crest.
     if(this._contactGrace===0 && Math.abs(p.vx)>1 && normal<0){
-      const freeAngle=p.angle+this._airAngularVelocity(dt,p.x,p.angle,p.angularVelocity,lean)*dt;
+      const freeAngle=p.angle+p.angularVelocity*dt;
       const freeY=p.y+p.vy*dt+.5*GRAVITY*dt*dt;
       if(this.supportY(p.x+p.vx*dt,freeAngle)-freeY>.000003){
         this._takeOff();this._coyote=.1;
@@ -369,8 +475,8 @@ export class SnowPhysics {
     }
     const slopeForce = GRAVITY * surface.slope / metric;
     const plough=snow.tipResistance*(.25+noseLoad)*(Math.abs(speed)/7)*(1-p.compaction*.18);
-    const resistance = snow.drag + this._profile.drag*speed*speed*(snow.speedDrag/.010)*(1-p.crouch*.32)+plough;
-    const braking = brake ? (3.8+Math.abs(speed)*.18)*snow.brake : 0;
+    const resistance = snow.drag + this._profile.drag*speed*speed*(snow.speedDrag/.010)*(1-p.crouch*.32)+plough+p.noseDrag;
+    const braking = brake ? (3.8+Math.abs(speed)*.18)*snow.brake*(1-p.edgeSlip*.7) : 0;
     const direction = Math.abs(speed) > 0.01 ? Math.sign(speed) : Math.sign(slopeForce);
     let acceleration = slopeForce - direction * (resistance + braking);
     if (Math.abs(speed) < 0.04 && Math.abs(slopeForce) <= resistance + braking) acceleration = -speed / dt;
@@ -426,12 +532,20 @@ export class SnowPhysics {
   }
 
   _takeOff() {
+    const motion=this.massMotion();
     if(this.p.balancePivot&&this.p.balanceRisk>=.95){this.tricks.cancelManual();this.p.manual=false;}
     else this._finishManual();
     this.p.grounded = false;
     this.p.balancePivot=0;this.p.balanceRisk=0;
     this.airTime = 0;
     this._airOriginGrind=null;
+    this._landableLogs.clear();
+    this._airSteering=0;
+    this.p.angularVelocity+=this.p.spinLoad*2.6;
+    this.p.spinLoad=0;
+    const offset=this._massOffset();
+    this.p.vx=motion.vx+this.p.angularVelocity*offset.y;
+    this.p.vy=motion.vy-this.p.angularVelocity*offset.x;
     this.tricks.beginAir(this.p.angle);
     this._refreshRiderPose();
   }
@@ -441,7 +555,7 @@ export class SnowPhysics {
     let support=null;
     for(const [along,down] of BOARD_PROFILE){
       const rx=along*this._boardScale*cos-down*sin,ry=along*this._boardScale*sin+down*cos;
-      const surface=obstacleGrindSurface(item,x+rx);
+      const surface=this._obstacleTop(item,x+rx);
       if(!surface)continue;
       // Offset the contact along its normal by the thickness of the deck.
       const localNX=(surface.slope*cos-sin)/Math.hypot(1,surface.slope);
@@ -455,36 +569,40 @@ export class SnowPhysics {
 
   _tryBeginGrind(contact) {
     const p=this.p,item=contact.obstacle;
-    if(!this._grindHeld||this._grindCooldown>0||p.grindTurn<.55||!item?.grindable
-      ||contact.ny>-.5||p.vx<2.5||Math.abs(p.angularVelocity)>3.2)return false;
-    const top=obstacleGrindSurface(item,p.x+contact.rx);
+    const boardslide=this._grindHeld&&p.grindTurn>=.55;
+    if(!item?.grindable||(item.kind!=='log'&&!boardslide)||this._grindCooldown>0
+      ||contact.ny>-.5||p.vx<(item.kind==='log'?.8:2.5)||Math.abs(p.angularVelocity)>3.2)return false;
+    const top=this._obstacleTop(item,p.x+contact.rx);
     if(!top||p.vy-p.vx*top.slope<-.15||Math.abs(wrapAngle(p.angle-top.angle))>.7)return false;
-    const tangentVx=(p.vx+p.vy*top.slope)/(1+top.slope*top.slope);
-    if(tangentVx<1.2)return false;
+    const motion=this.massMotion();
+    const tangentVx=(motion.vx+motion.vy*top.slope)/(1+top.slope*top.slope);
+    if(tangentVx<(item.kind==='log'?.5:1.2))return false;
     const support=this._grindSupport(p.x,p.angle,item);
     // Capture only an actual descending contact. There is no attraction from the snow.
     if(!support||Math.abs(support.y-p.y)>.055)return false;
     if(this._airOriginGrind===item.id)this.tricks.cancelAir();
     else this._awardTrick(this.tricks.land({angle:p.angle,error:Math.abs(wrapAngle(p.angle-top.angle)),
       impact:Math.max(0,p.vy-p.vx*top.slope),airtime:this.airTime}));
-    p.grinding=true;p.grounded=false;p.manual=false;p.balancePivot=0;p.balanceRisk=0;
+    p.onObstacle=true;p.grinding=boardslide;p.grounded=false;p.manual=false;p.balancePivot=0;p.balanceRisk=0;
     p.grindBalance=clamp(wrapAngle(p.angle-top.angle)*.25,-.15,.15);
     this._grindBalanceVelocity=p.angularVelocity*.1;
-    this._grindItem=item;p.y=support.y;p.vx=tangentVx;p.vy=tangentVx*top.slope;p.angularVelocity*=.15;
+    this._grindItem=item;p.y=support.y;p.angularVelocity*=.15;
+    const offset=this._massOffset();
+    p.vx=tangentVx+p.angularVelocity*offset.y;p.vy=tangentVx*top.slope-p.angularVelocity*offset.x;
     p.grab=0;this.airTime=0;
     if(this._jumpHeld){this._charging=true;this.jumpCharge=clamp(p.crouch/.92,0,1);}
-    if(!this._scoredGrinds.has(item.id))this.tricks.beginGrind(item.kind);
-    this.events.push({type:'grind-start',text:'Бордслайд',obstacle:item.id});
+    if(boardslide&&!this._scoredGrinds.has(item.id))this.tricks.beginGrind(item.kind);
+    this.events.push({type:boardslide?'grind-start':'platform-land',text:boardslide?'Бордслайд':'На бревне',obstacle:item.id});
     return true;
   }
 
   _leaveGrind({pop=0,controlled=true}={}) {
     const p=this.p,item=this._grindItem;
-    if(!p.grinding)return;
+    if(!p.onObstacle)return;
     const award=controlled?this.tricks.finishGrind():null;
     if(!controlled)this.tricks.cancelGrind();
     if(award){this._scoredGrinds.add(item.id);this._awardTrick(award);}
-    p.grinding=false;this._grindItem=null;this._grindCooldown=.22;
+    p.grinding=false;p.onObstacle=false;this._grindItem=null;this._grindCooldown=.22;
     p.angularVelocity+=controlled?0:p.grindBalance*3;
     p.vy-=pop;
     this._charging=false;this.jumpCharge=0;
@@ -495,7 +613,7 @@ export class SnowPhysics {
 
   _moveOnGrind(dt,lean,brake) {
     const p=this.p,item=this._grindItem;
-    if(this._bufferedJump>0||!this._grindHeld){
+    if(this._bufferedJump>0||p.grinding&&!this._grindHeld){
       const pop=this._bufferedJump>0?JUMP_SPEED*(.78+this._bufferedPower*.55):2.5;
       this._bufferedJump=0;this._leaveGrind({pop});this._moveInAir(dt,lean,brake);return;
     }
@@ -506,14 +624,20 @@ export class SnowPhysics {
     const acceleration=GRAVITY*top.slope/(metric*metric)-(.35+(brake?3.5:0))/metric;
     const nextVx=clamp(p.vx+acceleration*dt,0,this._profile.maxSpeed);
     const nextX=p.x+(p.vx+nextVx)*.5*dt;
-    // An unstable balance with countersteering: holding one direction tips the rider off.
-    this._grindBalanceVelocity+=(p.grindBalance*5+lean*5-.9*this._grindBalanceVelocity+.12)*dt;
+    if(!p.grinding&&this._grindHeld&&p.grindTurn>=.55){
+      p.grinding=true;
+      if(!this._scoredGrinds.has(item.id))this.tricks.beginGrind(item.kind);
+      this.events.push({type:'grind-start',text:'Бордслайд',obstacle:item.id});
+    }
+    // A boardslide balances across the narrow contact. Straight riding follows the top.
+    this._grindBalanceVelocity+=(p.grindBalance*(p.grinding?5:-10)+lean*(p.grinding?5:.6)
+      -(p.grinding?.9:4)*this._grindBalanceVelocity+(p.grinding?.12:0))*dt;
     p.grindBalance+=this._grindBalanceVelocity*dt;
     const target=top.angle+p.grindBalance*.4;
     p.angularVelocity+=(65*wrapAngle(target-p.angle)-12*p.angularVelocity)*dt;
     const nextAngle=p.angle+p.angularVelocity*dt;
     const support=this._grindSupport(nextX,nextAngle,item);
-    if(!support||Math.abs(p.grindBalance)>.8||nextVx<1.2){
+    if(!support||Math.abs(p.grindBalance)>.8||nextVx<.5){
       this._leaveGrind({controlled:Math.abs(p.grindBalance)<=.8,pop:.35});
       this._moveInAir(dt,lean,brake);return;
     }
@@ -538,53 +662,57 @@ export class SnowPhysics {
   }
 
   _airAngularVelocity(dt, x, angle, velocity, lean) {
-    // Release preserves angular momentum. A deliberate opposite lean brakes rotation.
-    const counter=lean*velocity<0?2.2:1;
-    const acceleration=lean*(12+this.p.grab*6)*counter-velocity*.18;
-    return clamp(velocity + acceleration * dt, -8.5, 8.5);
+    const inertia=this.p.massProperties.inertia;
+    return airRotationStep({omega:velocity,inertia,previousInertia:inertia,lean,steering:this._airSteering,dt}).omega;
+  }
+
+  _firstContactTime(dt,gapAt,margin,curveBound,separatingStart=false) {
+    let from=0,first=gapAt(0);
+    if(first<=margin){
+      const probe=dt/128,next=gapAt(probe);
+      if(!separatingStart||next<=first+1e-10)return 0;
+      from=probe;first=next;
+    }
+    const search=(low,high,a,b,depth)=>{
+      if(a<=margin)return low;
+      // Bound the dip between the endpoints; a rotating helmet can touch and
+      // separate again entirely inside one fixed step.
+      if(Math.min(a,b)>margin+curveBound*(high-low)**2/8+1e-10)return null;
+      if(depth>=12)return b<=margin?high:null;
+      const mid=(low+high)*.5,value=gapAt(mid);
+      return search(low,mid,a,value,depth+1)??search(mid,high,value,b,depth+1);
+    };
+    return search(from,dt,first,gapAt(dt),0);
   }
 
   _moveInAir(dt, lean, brake, contactDepth=0) {
     const p = this.p;
-    const nextX = p.x + p.vx * dt;
-    const nextY = p.y + p.vy * dt + 0.5 * GRAVITY * dt * dt;
-    const angularVelocity = this._airAngularVelocity(dt, p.x, p.angle, p.angularVelocity, lean);
-    const nextAngle = p.angle + angularVelocity * dt;
-    let elapsed = dt;
-    const contact = nextY >= this.supportY(nextX, nextAngle);
-    if (contact) {
-      // Resolve the point of first contact inside the step to avoid correcting penetration.
-      let low = 0;
-      let high = dt;
-      for (let iteration = 0; iteration < 8; iteration++) {
-        const mid = (low + high) * 0.5;
-        const height = p.y + p.vy * mid + 0.5 * GRAVITY * mid ** 2;
-        if (height >= this.supportY(p.x + p.vx * mid, p.angle + angularVelocity * mid)) high = mid;
-        else low = mid;
-      }
-      elapsed = high;
-    }
+    const mass=this.massMotion(),inertia=p.massProperties.inertia,oldOmega=p.angularVelocity,steering=this._airSteering,startAngle=p.angle;
+    const at=time=>{
+      const rotation=airRotationStep({omega:oldOmega,inertia,previousInertia:inertia,lean,steering,dt:time});
+      const angle=startAngle+(oldOmega+rotation.omega)*.5*time,r=this._massOffset(angle);
+      return {x:mass.x+mass.vx*time-r.x,y:mass.y+mass.vy*time+.5*GRAVITY*time*time-r.y,angle,
+        vx:mass.vx+rotation.omega*r.y,vy:mass.vy+GRAVITY*time-rotation.omega*r.x,
+        angularVelocity:rotation.omega,steering:rotation.steering};
+    };
+    const {x:nextX,y:nextY,angle:nextAngle}=at(dt);
+    this._armLogLandings(nextX,nextY,nextAngle);
+    const curveBound=4000+oldOmega*oldOmega*8+(mass.vx*mass.vx+mass.vy*mass.vy)*8;
+    const groundAt=time=>{const point=at(time);return this.supportY(point.x,point.angle)-point.y;};
+    const groundTime=this._firstContactTime(dt,groundAt,0,curveBound,true);
+    const obstacleAt=time=>{const point=at(time);return this.boardContact(point.x,point.y,point.angle,point).clearance;};
+    const obstacleTime=this._firstContactTime(groundTime??dt,obstacleAt,CONTACT_MARGIN,curveBound,true);
+    const boardTime=obstacleTime??groundTime??dt;
+    const bodyAt=time=>{const point=at(time);return this.bodyContact(point.x,point.y,point.angle,point).clearance;};
+    const bodyTime=this._firstContactTime(boardTime,bodyAt,BODY_SKIN,curveBound);
+    const elapsed=bodyTime??boardTime;
+    const contact=groundTime!==null&&elapsed===groundTime;
+    const obstacleHit=obstacleTime!==null&&elapsed===obstacleTime;
+    const bodyHit=bodyTime!==null;
 
-    const obstacleAt=time=>this.boardContact(p.x+p.vx*time,p.y+p.vy*time+.5*GRAVITY*time*time,p.angle+angularVelocity*time);
-    const obstacleHit=obstacleAt(elapsed).clearance<=CONTACT_MARGIN;
-    if(obstacleHit){
-      let low=0,high=elapsed;
-      for(let i=0;i<9;i++){const mid=(low+high)/2;if(obstacleAt(mid).clearance<=CONTACT_MARGIN)high=mid;else low=mid;}
-      elapsed=high;
-    }
-    const bodyAt=time=>this.bodyContact(p.x+p.vx*time,p.y+p.vy*time+.5*GRAVITY*time*time,p.angle+angularVelocity*time);
-    const bodyHit=bodyAt(elapsed).clearance<=BODY_SKIN;
-    if(bodyHit){
-      let low=0,high=elapsed;
-      for(let i=0;i<9;i++){const mid=(low+high)/2;if(bodyAt(mid).clearance<=BODY_SKIN)high=mid;else low=mid;}
-      elapsed=high;
-    }
-
-    p.x += p.vx * elapsed;
-    p.y += p.vy * elapsed + 0.5 * GRAVITY * elapsed ** 2;
-    p.vy += GRAVITY * elapsed;
-    p.angle += angularVelocity * elapsed;
-    p.angularVelocity = angularVelocity;
+    const point=at(elapsed);
+    p.x=point.x;p.y=point.y;p.angle=point.angle;p.vx=point.vx;p.vy=point.vy;
+    p.angularVelocity=point.angularVelocity;this._airSteering=point.steering;
     this.airTime += elapsed;
     this.tricks.trackAir(p.angle,elapsed,p.grab>.65&&this._jumpHeld);
     if(bodyHit){this._crashBody(this.bodyContact(p.x,p.y,p.angle));return;}
@@ -608,25 +736,55 @@ export class SnowPhysics {
       this._land(surface, impact);
       const remaining = dt - elapsed;
       if (remaining > 0 && p.grounded && !p.crashed) this._moveOnSnow(remaining, surface, lean, brake);
+      else if(remaining>1e-7&&!p.crashed&&contactDepth<4)this._moveInAir(remaining,lean,brake,contactDepth+1);
     }
   }
 
   _land(surface, impact) {
     const p = this.p;
+    const motion=this.massMotion();
     const relative=wrapAngle(p.angle-surface.angle),error=Math.abs(relative);
     const snow=this.snowAt(p.x);p.snow=snow;
     p.y = this.supportY(p.x, p.angle);
+    const metric=Math.hypot(1,surface.slope),offset=this._massOffset();
+    const height=(offset.x*surface.slope-offset.y)/metric;
+    const tangent=motion.vx/metric+motion.vy*surface.slope/metric;
+    const normal=GRAVITY/metric-tangent*tangent*surface.curvature/Math.max(.2,1+height*surface.curvature);
+    if(normal<0&&impact<1.2){
+      // A light graze on a convex lip cannot attach the board with a pulling force.
+      // Resolve a real impulse about the mass center, then keep the ballistic flight.
+      let gap=Infinity,rx=0,ry=0;
+      const cos=Math.cos(p.angle),sin=Math.sin(p.angle);
+      for(const [along,down] of BOARD_PROFILE){
+        const px=along*this._boardScale*cos-down*sin,py=along*this._boardScale*sin+down*cos;
+        const value=this._height(p.x+px)-p.y-py-BOARD_RADIUS;
+        if(value<gap){gap=value;rx=px;ry=py;}
+      }
+      const local=this.terrain(p.x+rx),nx=Math.sin(local.angle),ny=-Math.cos(local.angle);
+      const lever=(rx-offset.x)*ny-(ry-offset.y)*nx;
+      const closing=(p.vx-p.angularVelocity*ry)*nx+(p.vy+p.angularVelocity*rx)*ny;
+      if(closing<0){
+        const impulse=-closing/(1+lever*lever/p.massProperties.inertia);
+        p.angularVelocity+=lever*impulse/p.massProperties.inertia;
+        p.vx=motion.vx+nx*impulse+p.angularVelocity*offset.y;
+        p.vy=motion.vy+ny*impulse-p.angularVelocity*offset.x;
+      }
+      p.y-=.0001;return;
+    }
     const airtime = this.airTime;
     p.grounded = true;
+    p.onObstacle=false;p.grinding=false;this._landableLogs.clear();
     p.angularVelocity *= clamp(.2+error*.55+(1-snow.grip)*.18-snow.softness*.1,.12,.85);
     p.balancePivot=error>.28?Math.sign(relative):0;
     p.compaction=Math.max(p.compaction,snow.softness*clamp(impact/10,0,1));
     p.crouch = Math.max(p.crouch, clamp(.34+impact*.05+snow.softness*.1,.34,.9));
     if(this._jumpHeld&&!this._charging){this._charging=true;this.jumpCharge=clamp(p.crouch/.92,0,1);}
-    const tangentSpeed=p.vx*Math.cos(surface.angle)+p.vy*Math.sin(surface.angle);
+    const tangentSpeed=motion.vx*Math.cos(surface.angle)+motion.vy*Math.sin(surface.angle);
     p.vx = clamp(tangentSpeed*Math.cos(surface.angle),-this._profile.maxSpeed,this._profile.maxSpeed)
       * (1-clamp(error*.09+Math.max(0,impact-8)*.022,0,.32));
-    p.vy = p.vx * surface.slope;
+    const tangentVx=p.vx;
+    p.vx+=p.angularVelocity*offset.y;
+    p.vy = tangentVx * surface.slope-p.angularVelocity*offset.x;
     this._contactGrace = 0.12;
     this._coyote = 0;
     this.airTime = 0;

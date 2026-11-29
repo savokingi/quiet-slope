@@ -156,14 +156,15 @@ function snowRenderTraces(ctx, sx, sy, width, scale, traces, physics, night) {
     const kind = b.kind ?? physics.snowAt(b.x).kind;
     const pressure = snowRenderUnit(((a.pressure ?? .5) + (b.pressure ?? .5)) * .5);
     const powder = kind === 'powder';
-    const strokeWidth = scale * (powder ? .031 + pressure * .023 : .015 + pressure * .012);
-    const depth = scale * (powder ? .061 : .045);
+    const icy=kind==='ice';
+    const strokeWidth = scale * (powder ? .031 + pressure * .023 + (b.noseSink||0)*.10 : icy?.008:.015 + pressure * .012);
+    const depth = scale * (powder ? .061+(b.noseSink||0)*.25 : icy?.025:.045);
     const y0 = sy(a.y) + depth, y1 = sy(b.y) + depth;
     ctx.lineWidth = strokeWidth;
     ctx.beginPath();
     ctx.moveTo(x0, y0);
     ctx.lineTo(x1, y1);
-    ctx.strokeStyle = snowRenderInk(shade, life * (powder ? .42 : .33));
+    ctx.strokeStyle = snowRenderInk(shade, life * (powder ? .42 : icy?.20:.33));
     ctx.stroke();
     ctx.lineWidth = Math.max(.65, strokeWidth * .36);
     ctx.beginPath();

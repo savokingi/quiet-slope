@@ -131,6 +131,7 @@ function handleEvents(){
     if(event.type==='takeoff'&&!firstTakeoff){firstTakeoff=true;notify('Вылет! Гаси вращение встречным наклоном и готовь доску к посадке.',4);}
     if(event.type==='impact')audio.land();
     if(event.type==='grind-start')notify('Бордслайд! Лови баланс ←/→. Отпусти «Гринд» для соскока.',3);
+    if(event.type==='platform-land')notify('На бревне. «Гринд» — разворот поперёк, «Олли» — прыжок.',3);
     if(event.type==='land'){audio.land();if(firstJump&&!firstLanding){firstLanding=true;notify('Приземление! Следи за следующим препятствием.',3);}}
     if(event.type==='trick')showTrick(event);
     if(event.type==='crash'){
@@ -143,16 +144,19 @@ function handleEvents(){
   }
 }
 function updateHud(){
-  $('distance').textContent=Math.floor(physics.distance).toLocaleString('ru-RU');$('score').textContent=physics.score.toLocaleString('ru-RU');$('speed').textContent=`${Math.round(Math.hypot(physics.p.vx,physics.p.vy)*3.6)} км/ч`;
-  $('air-time').hidden=physics.p.grounded||physics.p.grinding||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
+  const motion=physics.massMotion();
+  $('distance').textContent=Math.floor(physics.distance).toLocaleString('ru-RU');$('score').textContent=physics.score.toLocaleString('ru-RU');$('speed').textContent=`${Math.round(Math.hypot(motion.vx,motion.vy)*3.6)} км/ч`;
+  $('air-time').hidden=physics.p.grounded||physics.p.onObstacle||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
   $('section-name').textContent=`${physics.terrain(physics.p.x+4).label} · ${physics.p.snow.label}`;
+  $('surface-state').textContent=physics.p.noseSink>.07?'Нос зарывается · разгрузи ←':physics.p.edgeSlip>.2?'Срыв канта · отпусти тормоз':physics.p.springLoad>.45?'Опора загружена · отпускай олли':'';
   nextChallenge=physics.hazardsEnabled?physics.obstacles.ahead(physics.p.x-.9,22):null;
   $('challenge').hidden=!nextChallenge;
   if(nextChallenge){
     const distance=Math.max(0,nextChallenge.left-physics.p.x);
-    $('challenge-name').textContent=`${nextChallenge.label} · ${distance<1?'сейчас':`${Math.ceil(distance)} м`}`;
-    $('challenge-action').textContent=physics.p.grinding?'Отпусти «Гринд» для соскока':distance<physics.p.vx*.6&&physics.jumpCharge>.5?'Отпускай «Олли»!':!physics.p.grounded?'На верх: зажми «Гринд»':'Перепрыгни или зайди на гринд';
-    $('challenge').dataset.urgent=String(distance<Math.max(3,physics.p.vx*.75));
+    const log=nextChallenge.kind==='log';
+    $('challenge-name').textContent=`${nextChallenge.label} · ${log?'по желанию · ':''}${distance<1?'рядом':`${Math.ceil(distance)} м`}`;
+    $('challenge-action').textContent=physics.p.grinding?'Отпусти «Гринд» для соскока':physics.p.onObstacle?'«Гринд» — разворот · «Олли» — соскок':log?'Проедь мимо или прыгни на верх':distance<motion.vx*.6&&physics.jumpCharge>.5?'Отпускай «Олли»!':!physics.p.grounded?'На верх: зажми «Гринд»':'Перепрыгни или зайди на гринд';
+    $('challenge').dataset.urgent=String(!log&&distance<Math.max(3,motion.vx*.75));
     $('air-time').hidden=true;
   }
   const grinding=physics.p.grinding;
@@ -179,14 +183,14 @@ function frame(now){
     control=input.snapshot();physics.update(dt,control);handleEvents();
     if(state==='playing'&&!firstManual&&physics.p.balancePivot===-1){firstManual=true;notify('Не держи ← постоянно. Лови баланс короткими нажатиями →.',4);}
     $('charge-fill').style.transform=`scaleX(${physics.jumpCharge})`;
-    const grabMode=!physics.p.grounded&&!physics.p.grinding&&!control.grind&&physics.airTime>.1;
+    const grabMode=!physics.p.grounded&&!physics.p.onObstacle&&!control.grind&&physics.airTime>.1;
     const holdForChallenge=nextChallenge&&nextChallenge.left-physics.p.x>physics.p.vx*.6;
     $('jump-label').textContent=grabMode?'Грэб':physics.jumpCharge>.05?(holdForChallenge?'Держи':'Отпусти'):'Олли';
     $('jump').setAttribute('aria-label',grabMode?'Удерживать: захват доски':'Удерживать: присесть. Отпустить: олли');
     $('jump').classList.toggle('grabbing',grabMode&&control.jump);
     for(const button of document.querySelectorAll('[data-action]')){const active=input.active(button.dataset.action);button.classList.toggle('pressed',active);button.setAttribute('aria-pressed',String(active));}
     for(const trail of trails)if(physics.distance>=trail.unlock&&record.distance<trail.unlock){saveRecord();notify(`Открыт маршрут «${trail.name}»`,4);}
-    audio.update(physics.p.vx,physics.p.grounded,control.brake,physics.p.grinding);hudClock+=dt;if(hudClock>.1){updateHud();hudClock=0;}
+    audio.update(physics.massMotion().vx,physics.p.grounded||physics.p.onObstacle,control.brake,physics.p.grinding);hudClock+=dt;if(hudClock>.1){updateHud();hudClock=0;}
     if(clock>noticeUntil)$('message').hidden=true;
   }
   if(clock>trickUntil)$('trick').classList.remove('show');

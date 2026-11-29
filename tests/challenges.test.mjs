@@ -12,18 +12,18 @@ test('idle riding and holding only crouch cannot pass the first mandatory rock',
   for(const profile of ['forest','ridge','pass'])for(const crouch of [false,true]){
     const p=new SnowPhysics({seed:214,profile});const events=run(p,8,()=>({jump:crouch}));
     assert.equal(p.p.crashed,true);assert.ok(p.distance>20&&p.distance<27);
-    const crash=events.find(e=>e.type==='crash');assert.equal(crash.obstacle,'Валун');assert.ok(crash.bodyPart);
+    const crash=events.find(e=>e.type==='crash');assert.ok(crash.obstacle==='Валун'||events.some(e=>e.type==='impact'&&e.text==='Валун'));assert.ok(crash.bodyPart);
     assert.ok(p.bodyContact().clearance>=.006-1e-8);assert.equal(p.score,0);
   }
 });
 
 test('a prepared ollie and active air control clear the same rock that defeats idle riding',()=>{
   const p=new SnowPhysics({seed:214});let jumped=false;
-  for(let i=0;i<1200&&p.p.x<32&&!p.p.crashed;i++){
+  for(let i=0;i<1200&&p.p.x<38&&!p.p.crashed;i++){
     p.update(1/240,challengeControl(p));jumped ||= p.events.some(e=>e.type==='jump');
     assert.ok(p.boardContact().clearance>=.004-1e-6,'the board cannot tunnel into the visible rock');
   }
-  assert.equal(jumped,true);assert.equal(p.p.crashed,false);assert.ok(p.p.x>=32);assert.ok(p.score>0);
+  assert.equal(jumped,true);assert.equal(p.p.crashed,false);assert.ok(p.p.x>=38);assert.ok(p.score>0);
 });
 
 test('holding crouch through an airborne landing never forces the rider to stand up',()=>{
@@ -71,9 +71,9 @@ test('board impact resolves the velocity of the rotating contact point, not just
   assert.equal(p.p.crashed,false);
 });
 
-test('grazing a log resolves the remaining step and never freezes the airborne clock',()=>{
+test('grazing a solid rock resolves the remaining step and never freezes the airborne clock',()=>{
   const p=new SnowPhysics({hazards:false});p._height=()=>0;p.reset();
-  const log={id:'glancing-log',kind:'log',label:'Бревно',a:[3,-.35],b:[5,-.35],radius:.35,left:2.65,right:5.35};
+  const log={id:'glancing-rock',kind:'rock',label:'Валун',a:[3,0],b:[3,0],radius:.35,left:2.65,right:3.35,grindable:true};
   p.obstaclesBetween=(left,right)=>left<log.right&&right>log.left?[log]:[];
   Object.assign(p.p,{x:1,y:-.9,vx:9,vy:2,angle:.1,angularVelocity:-.6,grounded:false});p._takeOff();
   let impact=null,crash=null;

@@ -15,8 +15,19 @@ test('the camera keeps the snow in view during an ollie',()=>{
 });
 
 test('vertical parallax removes the long descent trend instead of sending the forest off screen',()=>{
-  const p={grade:.22,p:{x:0,y:0,grounded:true},terrain(x){return{y:this.grade*x,slope:this.grade};}};
+  const p={grade:.22,p:{x:0,y:0,grounded:true},massMotion(){return {...this.p,vx:7,vy:1.54};},terrain(x){return{y:this.grade*x,slope:this.grade};}};
   const camera=new SnowScene(null);camera.resize(1280,590,1);
   for(let i=0;i<3600;i++){p.p.x=i/6;p.p.y=p.grade*p.p.x;camera.camera(1/60,p,'playing');assert.ok(Math.abs(camera.elevation)<2);}
   assert.ok(Math.abs(camera.sy(p.p.y)-590*.73)<60);
+});
+
+test('a high rotating rider stays fully visible when the landing drops far below the jump',()=>{
+  for(const [w,h] of [[1280,590],[844,390],[390,844],[320,568]]){
+    const p=new SnowPhysics({hazards:false}),camera=new SnowScene(null);camera.resize(w,h,1);camera.camera(1/60,p,'playing');
+    p.p.grounded=false;p.p.y-=8;
+    for(let i=0;i<120;i++){
+      p.p.angle=i*.08;p._refreshRiderPose();camera.camera(1/60,p,'playing');
+      const bounds=p.riderBounds();assert.ok(camera.sy(bounds.top)>=17.99);assert.ok(camera.sy(bounds.bottom)<h*.88);
+    }
+  }
 });

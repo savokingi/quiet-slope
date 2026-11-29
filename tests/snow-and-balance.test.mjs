@@ -93,3 +93,37 @@ test('an emergency jump cannot bank an already overbalanced manual',()=>{
   assert.equal(p.score,0);assert.equal(p.events.some(e=>e.type==='trick'),false);
   assert.equal(p.tricks.chainState.count,0);
 });
+
+test('loading the nose buries it in powder, adds drag, and counterweight extracts it',()=>{
+  const f=flat('powder'),free=flat('powder');f.p.vx=9;free.p.vx=9;
+  go(f,.5,{lean:1});go(free,.5);
+  assert.equal(f.p.crashed,false);assert.ok(f.p.noseSink>.12);assert.ok(f.p.noseDrag>1);
+  const g=.725,tipY=f.p.y+g*Math.sin(f.p.angle)+.0025*Math.cos(f.p.angle)+.0375;
+  assert.ok(tipY>.05,'the loaded nose must actually enter the soft top layer');
+  assert.ok(f.p.vx<free.p.vx-.35);
+  const sink=f.p.noseSink;go(f,.5,{lean:-.4});assert.ok(f.p.noseSink<sink*.2);assert.equal(f.p.crashed,false);
+  const held=flat('powder');held.p.vx=9;const events=go(held,3,{lean:1});
+  assert.equal(held.p.crashed,true);assert.ok(events.some(e=>e.type==='crash'&&e.bodyPart));
+  assert.ok(held.bodyContact().clearance>=.006-1e-8);
+});
+
+test('ice edge breaks progressively under braking and recovers after unloading',()=>{
+  const ice=flat('ice'),packed=flat('packed');go(ice,.5,{brake:true});go(packed,.5,{brake:true});
+  assert.ok(ice.p.edgeSlip>.3);assert.equal(packed.p.edgeSlip,0);assert.ok(ice.p.vx>packed.p.vx+1.5);
+  const slip=ice.p.edgeSlip;go(ice,.7);assert.ok(ice.p.edgeSlip<slip*.15);assert.equal(ice.p.crashed,false);
+});
+
+test('a charged packed base loads spring support while powder and ice cannot store the same pop',()=>{
+  const values=[];
+  for(const kind of ['packed','powder','ice']){const f=flat(kind);go(f,.6,{jump:true});values.push(f.p.springLoad);}
+  assert.ok(values[0]>.6);assert.equal(values[1],0);assert.equal(values[2],0);
+});
+
+test('a buried nose is pushed out by a hard surface instead of carrying penetration onto ice',()=>{
+  for(const kind of ['ice','packed']){
+    const f=flat('powder');f.p.vx=9;go(f,.5,{lean:1});assert.ok(f.p.noseSink>.1);
+    f.snowAt=()=>({...SNOW_MATERIALS[kind],weights:{packed:Number(kind==='packed'),powder:0,ice:Number(kind==='ice')}});
+    f.update(1/240,{lean:1});assert.equal(f.p.noseSink,0);assert.equal(f.p.crashed,false);
+    assert.ok(Math.abs(f.p.y-f.supportY(f.p.x,f.p.angle))<1e-10);
+  }
+});
