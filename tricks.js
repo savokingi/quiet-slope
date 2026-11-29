@@ -33,6 +33,7 @@ export class TrickScoring {
   crash() {
     this._air = null;
     this._manual = null;
+    this._grind = null;
     this._expireChain();
   }
 
@@ -47,6 +48,8 @@ export class TrickScoring {
       flips: [],
     };
   }
+
+  cancelAir() { this._air=null; }
 
   trackAir(angle, elapsed, grabActive) {
     const air = this._air;
@@ -134,12 +137,35 @@ export class TrickScoring {
 
   cancelManual() { this._manual = null; }
 
+  beginGrind(kind) { this._grind={kind,duration:0,distance:0}; }
+
+  grind(dt,distance) {
+    if(!this._grind||distance<=0)return;
+    this._grind.duration+=dt;this._grind.distance+=distance;
+  }
+
+  _validGrind() { return this._grind&&this._grind.duration>=.065&&this._grind.distance>=.35; }
+
+  _grindItems() {
+    const {kind,duration,distance}=this._grind;
+    return [{label:`Бордслайд по ${kind==='rock'?'камню':'бревну'}`,
+      points:Math.round(Math.min(250,30+distance*18+duration*35))}];
+  }
+
+  finishGrind() {
+    const items=this._validGrind()?this._grindItems():null;
+    this._grind=null;
+    return items?this._award(items,'normal',1):null;
+  }
+
+  cancelGrind() { this._grind=null; }
+
   tick(dt, { linking = false } = {}) {
     if (!this._remaining) return;
     const air = this._air;
     const airTrick = air && (air.flips.length || trickFullTurns(Math.abs(air.extreme - air.origin))
       || air.longestGrab + trickEpsilon >= trickMinGrabTime);
-    if (linking && (airTrick || (this._validManual() && this._manual.moving))) return;
+    if (linking && (airTrick || this._validGrind() || (this._validManual() && this._manual.moving))) return;
     this._remaining -= dt;
     if (this._remaining <= trickEpsilon) this._expireChain();
   }
@@ -183,7 +209,7 @@ export class TrickScoring {
   }
 
   get preview() {
-    const items = this._air ? this._airTricks(this._air) : this._validManual() ? this._manualItems() : [];
+    const items = this._air ? this._airTricks(this._air) : this._validGrind() ? this._grindItems() : this._validManual() ? this._manualItems() : [];
     if (items.length) {
       const description = this._describe(items);
       const multiplier = this._multiplier(this._signature(items));

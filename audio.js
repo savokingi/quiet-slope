@@ -12,7 +12,7 @@ export class SnowAudio {
     }catch{this.ctx=null;}
   }
   active(value){this.enabled=value;if(this.ctx)this.gain.gain.setTargetAtTime(value?.12:0,this.ctx.currentTime,.2);}
-  update(speed,grounded,brake){if(!this.ctx||!this.enabled)return;const t=this.ctx.currentTime;this.filter.frequency.setTargetAtTime(170+speed*45+(brake?500:0),t,.12);this.gain.gain.setTargetAtTime(grounded?(brake?.23:.13):.035,t,.08);}
+  update(speed,grounded,brake,grinding=false){if(!this.ctx||!this.enabled)return;const t=this.ctx.currentTime;this.filter.frequency.setTargetAtTime(grinding?1100+speed*80:170+speed*45+(brake?500:0),t,.12);this.gain.gain.setTargetAtTime(grinding?.16:grounded?(brake?.23:.13):.035,t,.08);}
   land(){
     if(!this.ctx||!this.enabled)return;const ac=this.ctx,osc=ac.createOscillator(),gain=ac.createGain();
     osc.frequency.setValueAtTime(90,ac.currentTime);osc.frequency.exponentialRampToValueAtTime(32,ac.currentTime+.16);

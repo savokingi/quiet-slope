@@ -26,17 +26,6 @@ test('a prepared ollie and active air control clear the same rock that defeats i
   assert.equal(jumped,true);assert.equal(p.p.crashed,false);assert.ok(p.p.x>=32);assert.ok(p.score>0);
 });
 
-test('a low branch requires actual crouching and lets the charged body pass',()=>{
-  for(const duck of [false,true]){
-    const p=new SnowPhysics({seed:214});const branch=p.obstacles.between(30,200).find(item=>item.action==='duck');
-    assert.ok(branch);p.p.x=branch.left-9.5;p.p.angle=p.terrain(p.p.x).angle;
-    p.p.y=p.supportY(p.p.x,p.p.angle);p.p.vx=9;p.p.vy=9*p.terrain(p.p.x).slope;p._refreshRiderPose();
-    for(let i=0;i<1600&&p.p.x<branch.right+2&&!p.p.crashed;i++)p.update(1/240,{jump:duck});
-    if(duck){assert.equal(p.p.crashed,false);assert.ok(p.p.x>branch.right+1.5);}
-    else {assert.equal(p.p.crashed,true);assert.ok(p.events.some(e=>e.type==='crash'&&e.obstacle==='Низкая ветка'));}
-  }
-});
-
 test('holding crouch through an airborne landing never forces the rider to stand up',()=>{
   const p=new SnowPhysics({hazards:false});p._height=()=>0;p.reset();
   run(p,.6,()=>({jump:true}),240);p.update(1/240);run(p,.25,()=>({}),240);
@@ -82,14 +71,19 @@ test('board impact resolves the velocity of the rotating contact point, not just
   assert.equal(p.p.crashed,false);
 });
 
-test('grazing a log cannot freeze travel while the game clock keeps advancing',()=>{
-  const p=new SnowPhysics({seed:3});let impact=null;
-  for(let i=0;i<1200&&!p.p.crashed&&!impact;i++){
-    p.update(1/60,challengeControl(p));if(p.events.some(e=>e.type==='impact'))impact={x:p.p.x,time:p.time};
+test('grazing a log resolves the remaining step and never freezes the airborne clock',()=>{
+  const p=new SnowPhysics({hazards:false});p._height=()=>0;p.reset();
+  const log={id:'glancing-log',kind:'log',label:'Бревно',a:[3,-.35],b:[5,-.35],radius:.35,left:2.65,right:5.35};
+  p.obstaclesBetween=(left,right)=>left<log.right&&right>log.left?[log]:[];
+  Object.assign(p.p,{x:1,y:-.9,vx:9,vy:2,angle:.1,angularVelocity:-.6,grounded:false});p._takeOff();
+  let impact=null,crash=null;
+  for(let i=0;i<1800&&!p.p.crashed;i++){
+    p.update(1/240);
+    if(p.events.some(e=>e.type==='impact'))impact??={x:p.p.x,time:p.time};
+    crash=p.events.find(e=>e.type==='crash')||crash;
   }
-  assert.ok(impact);run(p,6,challengeControl,60);
-  if(p.p.crashed)assert.ok(p.events.some(e=>e.type==='crash'&&e.bodyPart));
-  else assert.ok(p.p.x>impact.x+15);
+  assert.ok(impact);assert.ok(p.p.x>impact.x+3);
+  assert.ok(p.time>impact.time+.2);assert.ok(crash?.bodyPart);assert.ok(p.bodyContact().clearance>=.006-1e-8);
 });
 
 test('releasing held ollie on the first step after landing cannot lose the release',()=>{

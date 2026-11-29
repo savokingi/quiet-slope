@@ -46,30 +46,41 @@ function garment(c, upper, lower, widths, color) {
   });
 }
 
-function drawBoard(c, colors, g) {
+function drawBoard(c, colors, g, boardScale) {
   const trace = (p, offset = 0) => {
     p.moveTo(-g.tipCenterX, g.tipCenterY + offset);
     p.quadraticCurveTo(-g.tipControlX, g.baseCenterY + offset, -g.baseHalfLength, g.baseCenterY + offset);
     p.lineTo(g.baseHalfLength, g.baseCenterY + offset);
     p.quadraticCurveTo(g.tipControlX, g.baseCenterY + offset, g.tipCenterX, g.tipCenterY + offset);
   };
+  c.save();
+  c.scale(boardScale, 1);
   stroke(c, colors.deep, g.thickness, trace);
   stroke(c, colors.rim, .012, (p) => trace(p, -g.thickness / 2 + .015));
   stroke(c, colors.ink, .008, (p) => trace(p, g.thickness / 2 - .009));
+  c.restore();
 }
 
-function drawBoot(c, colors, x, boardTop, direction, near) {
+function drawBoot(c, colors, x, boardTop, direction, near, boardScale, bootScale) {
   c.save();
   c.translate(x, boardTop);
   c.scale(direction, 1);
+  c.save();
+  c.scale(boardScale, 1);
   fill(c, colors.deep, (p) => {
     p.moveTo(-.155, -.025);
-    p.quadraticCurveTo(-.172, -.047, -.135, -.059);
-    p.lineTo(.183, -.061);
+    p.quadraticCurveTo(-.172, -.047, -.135, -.07);
+    p.lineTo(.183, -.072);
     p.quadraticCurveTo(.205, -.055, .201, -.027);
     p.lineTo(.175, .004);
     p.lineTo(-.126, .004);
   });
+  stroke(c, colors.leather, .009, (p) => {
+    p.moveTo(-.108, -.02);
+    p.lineTo(.151, -.02);
+  });
+  c.restore();
+  c.scale(bootScale, 1);
   fill(c, near ? colors.cloth : colors.shadow, (p) => {
     p.moveTo(-.09, -.235);
     p.quadraticCurveTo(-.016, -.258, .061, -.226);
@@ -98,10 +109,6 @@ function drawBoot(c, colors, x, boardTop, direction, near) {
   });
   fill(c, colors.rim, (p) => p.roundRect(.015, -.168, .046, .023, .006));
   fill(c, colors.deep, (p) => p.roundRect(.026, -.164, .018, .014, .003));
-  stroke(c, colors.leather, .009, (p) => {
-    p.moveTo(-.108, -.02);
-    p.lineTo(.151, -.02);
-  });
   c.restore();
 }
 
@@ -189,12 +196,15 @@ function drawArm(c, colors, shoulder, elbow, wrist, near) {
   });
 }
 
-function drawJacket(c, colors, shoulder, hip, flutter) {
+function drawJacket(c, colors, pose) {
+  const { shoulder, hip, flutter, jacketScale, packScale } = pose;
   c.save();
   c.translate(...shoulder);
   c.rotate(Math.atan2(shoulder[0] - hip[0], hip[1] - shoulder[1]));
   const length = Math.hypot(hip[0] - shoulder[0], hip[1] - shoulder[1]);
-  c.scale(1, length / .59);
+  c.scale(jacketScale, length / .59);
+  c.save();
+  c.scale(packScale, 1);
   fill(c, colors.deep, (p) => {
     p.moveTo(-.06, .019);
     p.bezierCurveTo(-.142, -.021, -.241, .022, -.261, .116);
@@ -218,6 +228,7 @@ function drawJacket(c, colors, shoulder, hip, flutter) {
     p.moveTo(-.277, .359);
     p.quadraticCurveTo(-.255, .406, -.223, .408);
   });
+  c.restore();
   fill(c, colors.shadow, (p) => {
     p.moveTo(-.169, .107);
     p.bezierCurveTo(-.222, .074, -.205, .004, -.164, -.013);
@@ -355,8 +366,8 @@ function drawHelmet(c, colors, head, angle) {
 }
 
 export function drawSnowboarder(c, options) {
-  const { ink = '#21191f', light = [229, 162, 122], pose = makeRiderPose(options) } = options;
-  const { boardGeometry, boardTop, hip, shoulder, head, headAngle, flutter,
+  const { ink = '#21191f', pose = makeRiderPose(options) } = options;
+  const { boardGeometry, boardTop, boardScale, bootScale, head, headAngle,
     backAnkle, frontAnkle, backHip, frontHip, backKnee, frontKnee,
     backShoulder, frontShoulder, backWrist, frontWrist, backElbow, frontElbow } = pose;
   const colors = riderColors(ink);
@@ -364,13 +375,13 @@ export function drawSnowboarder(c, options) {
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  drawBoard(c, colors, boardGeometry);
-  drawBoot(c, colors, backAnkle[0], boardTop, -1, false);
+  drawBoard(c, colors, boardGeometry, boardScale);
+  drawBoot(c, colors, backAnkle[0], boardTop, -1, false, boardScale, bootScale);
   drawLeg(c, colors, backHip, backKnee, backAnkle, false);
-  drawBoot(c, colors, frontAnkle[0], boardTop, 1, true);
+  drawBoot(c, colors, frontAnkle[0], boardTop, 1, true, boardScale, bootScale);
   drawLeg(c, colors, frontHip, frontKnee, frontAnkle, true);
   drawArm(c, colors, backShoulder, backElbow, backWrist, false);
-  drawJacket(c, colors, shoulder, hip, flutter);
+  drawJacket(c, colors, pose);
   drawArm(c, colors, frontShoulder, frontElbow, frontWrist, true);
   drawHelmet(c, colors, head, headAngle);
   c.restore();

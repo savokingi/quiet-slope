@@ -69,6 +69,7 @@ export class SnowScene {
     if(event.type==='jump'||event.type==='takeoff')this._traceBreak=true;
     const fluff=1+(physics.p.snow?.weights.powder||0);
     if (event.type === 'jump') this.burst(physics.p, 12*fluff, .6,physics);
+    if (event.type === 'grind-start') this.burst(physics.p,5,.35,physics);
     if (event.type === 'land') { this.burst(physics.p, 22*fluff, 1,physics); this.landing = .65; this._traceBreak=true; }
     if (event.type === 'crash') this.burst(physics.p, 32*fluff, 1.2,physics);
   }
@@ -104,6 +105,7 @@ export class SnowScene {
       const last = this.traces.at(-1);
       if (!last || p.x - last.x > .12) {this.traces.push({x:p.x,y:physics.terrain(p.x).y,life:6,kind:p.snow.kind,pressure:sceneClamp(p.pressure/2,0,1),breakBefore:this._traceBreak});this._traceBreak=false;}
     }else if(!p.grounded)this._traceBreak=true;
+    if(running&&p.grinding&&sceneRandom(Math.floor(clock*1000)+17)<dt*32)this.burst(p,1,.22,physics);
     if (running) for (const t of this.traces) t.life -= dt;
     while (this.traces.length && this.traces[0].life <= 0) this.traces.shift();
     const palette = this.palette(skyValue);
@@ -112,7 +114,7 @@ export class SnowScene {
     this.drawWoodland(palette, route);
     this.drawGround(palette, physics);
     this.drawLight(palette, .12);
-    drawCourseObstacles(c,{items:physics.obstaclesBetween(this.x-2,this.x+this.width/this.scale+2),sx:x=>this.sx(x),sy:y=>this.sy(y),scale:this.scale,palette});
+    drawCourseObstacles(c,{items:physics.obstaclesBetween(this.x-5,this.x+this.width/this.scale+5),sx:x=>this.sx(x),sy:y=>this.sy(y),scale:this.scale,palette,physics});
     this.drawSnow(palette);
     this.drawRider(palette, physics, clock);
     this.drawWeather(palette, clock, physics.time, state);
@@ -280,7 +282,8 @@ export class SnowScene {
 
   burst(player, count, power,physics) {
     const along=player.balancePivot===-1?-.725:player.balancePivot===1?.725:-.4;
-    const x=player.x+along*Math.cos(player.angle),y=physics.terrain(x).y;
+    const x=player.x+along*Math.cos(player.angle)*(player.riderPose?.boardScale??1);
+    const y=player.grinding?player.y+.035:physics.terrain(x).y;
     for (let i = 0; i < count; i++) this.particles.push({x:x+(Math.random()-.5)*.35,y:y-.02,vx:player.vx*.13-(.5+Math.random()*2)*power,vy:-(.3+Math.random()*2.5)*power,life:.3+Math.random()*.5,r:.014+Math.random()*.034});
     if (this.particles.length > 180) this.particles.splice(0, this.particles.length - 180);
   }

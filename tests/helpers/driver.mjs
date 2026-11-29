@@ -15,12 +15,13 @@ export function challengeControl(physics){
   if(!p.grounded){
     const desired=Math.max(-4,Math.min(4,driverWrap(projectedLandingAngle(physics)-p.angle)*5));
     const error=desired-p.angularVelocity;
-    return {lean:error>.16?1:error<-.16?-1:0,jump:Boolean(next?.action==='duck'&&next.left-p.x<p.vx*1.6)};
+    return {lean:error>.16?1:error<-.16?-1:0,jump:false};
   }
   let jump=false;
   if(next){
-    const distance=next.x-p.x,speed=Math.max(5,p.vx);
-    jump=next.action==='duck'?next.left-p.x<speed*1.3:distance<speed*1.4+2&&distance>speed*.48;
+    const target=next.x;
+    const distance=target-p.x,speed=Math.max(5,p.vx);
+    jump=distance<speed*1.4+2&&distance>speed*.48;
   }
   const correction=p.balancePivot?-driverWrap(p.angle-physics.terrain(p.x).angle)*5-p.angularVelocity*2:0;
   const lean=correction>.2?1:correction<-.2?-1:0;

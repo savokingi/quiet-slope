@@ -14,6 +14,7 @@ export class BoardInput {
       lean: Number(right) - Number(left),
       brake: this.active('brake') || (left && right),
       jump: this.active('jump'),
+      grind: this.active('grind'),
       jumpPressed: this.jumpQueued,
     };
     this.jumpQueued = false;

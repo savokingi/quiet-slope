@@ -68,11 +68,13 @@ test('both double flip directions are achievable on a generated ramp and bank af
   }
 });
 
-test('a collision during landing freezes the pose before the remaining part of the step',()=>{
+test('a body collision on descent freezes the pose before the remaining part of the step',()=>{
   const p=flat();p.time=1;
-  Object.assign(p.p,{x:0,angle:1.96183558655,vx:5,vy:25,visualLean:-1,airPose:1,grounded:false});
-  p.p.y=p.supportY(0,p.p.angle)-.0005;p.airTime=.8;
+  Object.assign(p.p,{x:0,angle:2.15,vx:5,vy:25,visualLean:-1,airPose:1,grounded:false});
+  p.airTime=.8;
   p._airAngularVelocity=()=>0;p._refreshRiderPose();p.tricks.beginAir(p.p.angle);
+  p.p.y=p.bodyContact(0,0,p.p.angle).clearance-.0065;
+  assert.ok(p.bodyContact().clearance>.006);
   const original=p._crashBody.bind(p);let frozen;
   p._crashBody=contact=>{original(contact);frozen=[p.p.x,p.p.y,p.p.angle];};
   p._moveInAir(1/240,-1,false);
