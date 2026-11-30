@@ -105,6 +105,7 @@ tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
 }
 
 dependencies {
+    implementation 'androidx.activity:activity:1.11.0'
     implementation 'androidx.core:core:1.16.0'
     implementation 'androidx.webkit:webkit:1.15.0'
     implementation 'com.yandex.android:mobileads:8.7.1'

@@ -1,12 +1,10 @@
 package com.savokingi.quietslope;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.ViewGroup.LayoutParams;
 import android.webkit.CookieManager;
@@ -19,8 +17,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
-import android.window.OnBackInvokedDispatcher;
 
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -32,7 +31,7 @@ import org.json.JSONObject;
 
 import java.util.Collections;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends ComponentActivity {
     private static final String ASSET_HOST = WebViewAssetLoader.DEFAULT_DOMAIN;
     private static final String GAME_PATH = "/assets/index.html";
     private static final String GAME_URL = "https://" + ASSET_HOST + GAME_PATH;
@@ -70,10 +69,12 @@ public final class MainActivity extends Activity {
         gameRoot.addView(gameView, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         setContentView(gameRoot);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
-        }
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleBack();
+            }
+        });
 
         hideSystemBars();
         gameView.loadUrl(GAME_URL);
@@ -208,13 +209,8 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
-    @Override
-    public void onBackPressed() {
-        handleBack();
-    }
-
     private void handleBack() {
-        if (backPending || exitDialog != null || ads.isShowing()) {
+        if (!resumed || isFinishing() || backPending || exitDialog != null || ads.isShowing()) {
             return;
         }
         if (!pageReady || gameView == null) {
