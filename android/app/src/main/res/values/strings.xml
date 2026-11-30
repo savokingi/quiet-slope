@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Тихий склон</string>
+    <string name="exit_title">Выйти из игры?</string>
+    <string name="exit_confirm">Выйти</string>
+    <string name="exit_cancel">Остаться</string>
+    <string name="no_browser">На устройстве нет приложения для открытия ссылки.</string>
+</resources>

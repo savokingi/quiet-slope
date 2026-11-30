@@ -1,0 +1,64 @@
+name: Build Android and Yandex Games
+
+on:
+  push:
+    branches: [codex/store-builds]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check JavaScript
+        run: npm run check
+      - name: Test game and platform services
+        run: npm test
+      - name: Build distribution assets
+        run: npm run build:all
+      - name: Verify Yandex archive with the standard ZIP reader
+        run: |
+          python3 - <<'PY'
+          import glob, zipfile
+          path = glob.glob('releases/*-yandex-games.zip')[0]
+          with zipfile.ZipFile(path) as archive:
+              assert archive.namelist() == ['index.html']
+              assert archive.testzip() is None
+              html = archive.read('index.html').decode('utf-8')
+              assert 'src="/sdk.js"' in html
+              assert 'content="yandex"' in html
+          PY
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android compile SDK
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Assemble installable Android test APK
+        working-directory: android
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Inspect APK signature and manifest
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | head -15
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quiet-slope-android-demo
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quiet-slope-yandex-games
+          path: |
+            releases/*-yandex-games.zip
+            releases/yandex-build.json
+          if-no-files-found: error

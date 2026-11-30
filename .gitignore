@@ -4,3 +4,13 @@ dist/
 .deploy/
 /Тихий склон.html
 /video_*.mp4
+releases/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/**/build/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.signing.properties
