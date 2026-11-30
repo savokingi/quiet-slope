@@ -529,9 +529,11 @@ export class SnowPhysics {
       // Detach only when the same ballistic path stays clear beyond this tick.
       // A small swell inside powder is still snow contact, not a scored flight.
       // A real launch must clear the undisturbed top layer ahead of the board.
-      const probe=p.snowSink>.015?.09:STEP*6,mid=this.projectAir(probe*.5),free=this.projectAir(probe);
+      const looseLayer=p.snowSink>.015;
+      const probe=looseLayer?.09:STEP*6,mid=this.projectAir(probe*.5),free=this.projectAir(probe);
+      const exitSupport=looseLayer?this.supportY(free.x,free.angle,{snowSink:0,noseSink:0}):this.supportY(free.x,free.angle);
       if(this.supportY(mid.x,mid.angle)-mid.y>.0001
-        &&this.supportY(free.x,free.angle,{snowSink:0,noseSink:0})-free.y>.001){
+        &&exitSupport-free.y>.001){
         this._takeOff();this._coyote=.1;
         this.events.push({type:'takeoff',text:'Вылет'});
         return;

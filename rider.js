@@ -40,7 +40,7 @@ function garment(c,upper,lower,widths,ink,fold) {
   });
 }
 
-function drawBoard(c,ink,g,boardScale) {
+function drawBoard(c,ink,g,boardScale,outfit) {
   c.save();c.scale(boardScale,1);
   stroke(c,ink,g.thickness,p=>{
     p.moveTo(-g.tipCenterX,g.tipCenterY);
@@ -48,6 +48,13 @@ function drawBoard(c,ink,g,boardScale) {
     p.lineTo(g.baseHalfLength,g.baseCenterY);
     p.quadraticCurveTo(g.tipControlX,g.baseCenterY,g.tipCenterX,g.tipCenterY);
   });
+  if(outfit==='park')fill(c,ink,p=>{
+    for(const side of [-1,1]){p.moveTo(side*.74,-.028);p.quadraticCurveTo(side*.83,-.055,side*g.tipCenterX,-.128);p.lineTo(side*.89,-.096);p.quadraticCurveTo(side*.83,-.017,side*.74,-.028);}
+  });
+  if(outfit==='alpine')fill(c,ink,p=>{
+    p.moveTo(.66,-.017);p.quadraticCurveTo(.82,-.041,.9,-.128);p.lineTo(.882,-.087);p.quadraticCurveTo(.79,-.006,.66,-.017);
+  });
+  if(outfit==='north')stroke(c,ink,.013,p=>{p.moveTo(-.68,-.046);p.lineTo(.68,-.046);});
   c.restore();
 }
 
@@ -95,8 +102,9 @@ function drawBoot(c,ink,x,boardTop,direction,bootScale) {
   c.restore();
 }
 
-function drawLeg(c,ink,hip,knee,ankle) {
-  garment(c,section(hip,knee),section(knee,ankle),[.105,.137,.108,.093,.087],ink,.029);
+function drawLeg(c,ink,hip,knee,ankle,outfit) {
+  const loose=outfit==='park';
+  garment(c,section(hip,knee),section(knee,ankle),[.105,loose?.145:.137,.108,loose?.10:.093,.087],ink,loose?.035:.029);
 }
 
 function drawMitten(c,ink,wrist,angle) {
@@ -115,10 +123,10 @@ function drawMitten(c,ink,wrist,angle) {
   c.restore();
 }
 
-function drawArm(c,ink,shoulder,elbow,wrist) {
+function drawArm(c,ink,shoulder,elbow,wrist,outfit) {
   const upper=section(shoulder,elbow),lower=section(elbow,wrist);
   drawMitten(c,ink,wrist,Math.atan2(wrist[1]-elbow[1],wrist[0]-elbow[0]));
-  garment(c,upper,lower,[.073,.098,.074,.066,.053],ink,.018);
+  garment(c,upper,lower,[.073,.098,.074,.066,outfit==='north'?.064:.053],ink,.018);
   fill(c,ink,p=>{
     p.moveTo(...lower(.87,-.054));p.lineTo(...lower(.94,-.069));
     p.lineTo(...lower(1.03,-.061));p.lineTo(...lower(1.04,-.046));
@@ -126,7 +134,7 @@ function drawArm(c,ink,shoulder,elbow,wrist) {
   });
 }
 
-function drawJacket(c,ink,pose) {
+function drawJacket(c,ink,pose,outfit) {
   const {shoulder,hip,flutter,jacketScale,packScale}=pose;
   c.save();c.translate(...shoulder);
   c.rotate(Math.atan2(shoulder[0]-hip[0],hip[1]-shoulder[1]));
@@ -147,6 +155,12 @@ function drawJacket(c,ink,pose) {
     p.lineTo(-.155,.446);p.quadraticCurveTo(-.116,.428,-.106,.384);
     p.lineTo(-.020,.155);p.quadraticCurveTo(.003,.072,-.092,.027);
   });
+  if(outfit==='alpine'){
+    stroke(c,ink,.016,p=>{
+      for(let i=0;i<3;i++){const y=.15+i*.067;p.moveTo(-.27,y);p.bezierCurveTo(-.339,y-.04,-.345,y+.064,-.273,y+.045);}
+    });
+    fill(c,ink,p=>{p.moveTo(-.246,.027);p.quadraticCurveTo(-.263,-.026,-.216,-.032);p.lineTo(-.076,-.024);p.lineTo(-.058,.034);});
+  }
   fill(c,ink,p=>{
     p.moveTo(-.181,.095);
     p.quadraticCurveTo(-.226,.055,-.205,.009);
@@ -178,11 +192,26 @@ function drawJacket(c,ink,pose) {
     p.quadraticCurveTo(-.186,.163,-.176,.086);
     p.quadraticCurveTo(-.183,.008,-.143,-.036);
   });
+  if(outfit==='park')fill(c,ink,p=>{
+    p.moveTo(-.195,.57);p.lineTo(-.215,.66+flutter);p.quadraticCurveTo(.005,.697+flutter,.207,.655);p.lineTo(.195,.59);
+  });
+  if(outfit==='north')fill(c,ink,p=>{
+    p.moveTo(-.154,.043);p.lineTo(-.181,-.003);p.lineTo(-.164,-.023);p.lineTo(-.174,-.045);
+    p.lineTo(-.143,-.044);p.lineTo(-.133,-.073);p.lineTo(-.106,-.060);p.lineTo(-.082,-.097);
+    p.lineTo(-.055,-.079);p.lineTo(-.028,-.111);p.lineTo(-.005,-.086);p.lineTo(.027,-.101);
+    p.lineTo(.054,-.070);p.lineTo(.098,-.063);p.lineTo(.126,.026);
+  });
   c.restore();c.restore();
 }
 
-function drawHelmet(c,ink,head,angle) {
+function drawHelmet(c,ink,head,angle,outfit,flutter=0) {
   c.save();c.translate(...head);c.rotate(angle);
+  if(outfit==='north')fill(c,ink,p=>{
+    p.moveTo(-.075,.076);p.bezierCurveTo(-.19,.065,-.29,.022,-.382,.068+flutter*2);
+    p.lineTo(-.354,.115+flutter*2);p.quadraticCurveTo(-.234,.082,-.102,.164);
+    p.lineTo(-.075,.132);p.quadraticCurveTo(-.18,.12,-.292,.159-flutter);
+    p.lineTo(-.281,.192-flutter);p.quadraticCurveTo(-.147,.174,-.052,.163);
+  });
   // The balaclava, nose and chin give the head a readable profile at 62 px/m.
   fill(c,ink,p=>{
     p.moveTo(-.104,-.021);p.quadraticCurveTo(-.025,-.090,.104,-.052);
@@ -194,7 +223,7 @@ function drawHelmet(c,ink,head,angle) {
     p.quadraticCurveTo(-.026,.210,-.088,.165);
     p.lineTo(-.080,.113);p.lineTo(-.125,.073);
   });
-  fill(c,ink,p=>{
+  if(outfit!=='park')fill(c,ink,p=>{
     p.moveTo(-.168,.025);p.lineTo(-.183,.006);p.lineTo(-.178,-.030);
     p.bezierCurveTo(-.188,-.104,-.145,-.169,-.080,-.188);
     p.bezierCurveTo(-.004,-.219,.082,-.193,.130,-.156);
@@ -206,6 +235,19 @@ function drawHelmet(c,ink,head,angle) {
     p.quadraticCurveTo(-.025,.092,-.066,.069);
     p.lineTo(-.085,.053);p.lineTo(-.139,.049);p.lineTo(-.143,.035);
   });
+  else{
+    fill(c,ink,p=>{
+      p.moveTo(-.168,.015);p.lineTo(-.175,-.068);
+      p.bezierCurveTo(-.184,-.125,-.131,-.170,-.077,-.166);
+      p.quadraticCurveTo(.024,-.204,.107,-.130);
+      p.lineTo(.146,-.068);p.lineTo(.133,-.025);p.lineTo(-.063,.069);p.lineTo(-.14,.049);
+    });
+    stroke(c,ink,.033,p=>{p.moveTo(-.164,-.036);p.quadraticCurveTo(-.019,-.09,.142,-.057);});
+    fill(c,ink,p=>{
+      p.moveTo(-.093,-.157);p.bezierCurveTo(-.134,-.178,-.12,-.234,-.077,-.234);
+      p.bezierCurveTo(-.036,-.233,-.026,-.184,-.055,-.160);
+    });
+  }
   fill(c,ink,p=>{
     p.moveTo(-.021,-.052);
     p.quadraticCurveTo(.054,-.091,.149,-.073);
@@ -214,38 +256,48 @@ function drawHelmet(c,ink,head,angle) {
     p.quadraticCurveTo(.091,.030,.026,.022);
     p.lineTo(-.002,.008);
   });
+  if(outfit==='alpine'){
+    fill(c,ink,p=>{p.moveTo(.081,-.133);p.lineTo(.107,-.225);p.lineTo(.181,-.215);p.lineTo(.202,-.155);p.lineTo(.16,-.120);});
+    stroke(c,ink,.016,p=>{p.moveTo(-.164,.013);p.quadraticCurveTo(-.216,-.01,-.194,.046);});
+  }
+  if(outfit==='north')fill(c,ink,p=>{
+    p.moveTo(-.107,.14);p.lineTo(-.154,.124);p.lineTo(-.141,.095);p.lineTo(-.181,.079);
+    p.lineTo(-.167,.054);p.lineTo(-.198,.03);p.lineTo(-.181,.006);p.lineTo(-.200,-.021);
+    p.lineTo(-.178,-.047);p.lineTo(-.188,-.074);p.lineTo(-.16,-.105);p.lineTo(-.132,-.111);
+    p.quadraticCurveTo(-.176,-.016,-.107,.14);
+  });
   c.restore();
 }
 
-function drawBody(c,ink,pose,boot) {
+function drawBody(c,ink,pose,boot,outfit) {
   const {head,headAngle,backAnkle,frontAnkle,backHip,frontHip,backKnee,frontKnee,
     backShoulder,frontShoulder,backWrist,frontWrist,backElbow,frontElbow}=pose;
-  boot('back',backAnkle,-1);drawLeg(c,ink,backHip,backKnee,backAnkle);
-  boot('front',frontAnkle,1);drawLeg(c,ink,frontHip,frontKnee,frontAnkle);
-  drawArm(c,ink,backShoulder,backElbow,backWrist);
-  drawJacket(c,ink,pose);
-  drawArm(c,ink,frontShoulder,frontElbow,frontWrist);
-  drawHelmet(c,ink,head,headAngle);
+  boot('back',backAnkle,-1);drawLeg(c,ink,backHip,backKnee,backAnkle,outfit);
+  boot('front',frontAnkle,1);drawLeg(c,ink,frontHip,frontKnee,frontAnkle,outfit);
+  drawArm(c,ink,backShoulder,backElbow,backWrist,outfit);
+  drawJacket(c,ink,pose,outfit);
+  drawArm(c,ink,frontShoulder,frontElbow,frontWrist,outfit);
+  drawHelmet(c,ink,head,headAngle,outfit,pose.flutter);
 }
 
 export function drawSnowboarder(c,options) {
-  const {ink='#21191f',pose=makeRiderPose(options)}=options;
+  const {ink='#21191f',pose=makeRiderPose(options),outfit='classic'}=options;
   const {boardGeometry,boardTop,boardScale,bootScale}=pose;
   c.save();c.lineCap='round';c.lineJoin='round';
-  drawBoard(c,ink,boardGeometry,boardScale);
+  drawBoard(c,ink,boardGeometry,boardScale,outfit);
   drawBindings(c,ink,pose);
-  drawBody(c,ink,pose,(_side,ankle,direction)=>drawBoot(c,ink,ankle[0],boardTop,direction,bootScale));
+  drawBody(c,ink,pose,(_side,ankle,direction)=>drawBoot(c,ink,ankle[0],boardTop,direction,bootScale),outfit);
   c.restore();
 }
 
-export function drawCrashSnowboarder(c,{motion,ink='#21191f'}) {
+export function drawCrashSnowboarder(c,{motion,ink='#21191f',outfit='classic'}) {
   const {board,boardGeometry,boardScale,riderPose:pose}=motion;
   c.save();c.lineCap='round';c.lineJoin='round';
   c.save();c.translate(board.x,board.y);c.rotate(board.angle);
-  drawBoard(c,ink,boardGeometry,boardScale);drawBindings(c,ink,pose);c.restore();
+  drawBoard(c,ink,boardGeometry,boardScale,outfit);drawBindings(c,ink,pose);c.restore();
   drawBody(c,ink,pose,(side,ankle,direction)=>{
     c.save();c.translate(...ankle);c.rotate(pose[`${side}BootAngle`]);
     drawBoot(c,ink,0,pose[`${side}BootDepth`],direction,pose.bootScale);c.restore();
-  });
+  },outfit);
   c.restore();
 }

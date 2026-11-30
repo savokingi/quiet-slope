@@ -20,7 +20,7 @@
   <canvas id="landscape" aria-label="Крупный силуэт сноубордиста на фоне пяти планов горного леса">Сноуборд. Наклон: стрелки влево и вправо. Прыжок: пробел.</canvas>
   <header class="topbar">
     <div class="brand">ТИХИЙ СКЛОН</div>
-    <div class="hud" id="hud" hidden><span><strong id="distance">0</strong> м</span><span><strong id="score">0</strong> очков</span><span id="speed">25 км/ч</span><span id="section-name"></span><span id="surface-state"></span><div class="challenge" id="challenge" hidden><b id="challenge-name"></b><small id="challenge-action"></small></div><div class="chain" id="chain" hidden><b id="chain-multiplier">×1</b><span id="chain-label">Серия</span><i><em id="chain-progress"></em></i></div></div>
+    <div class="hud" id="hud" hidden><span><strong id="distance">0</strong> м</span><span><strong id="score">0</strong> очков</span><span id="speed">25 км/ч</span><span id="section-name"></span><span id="surface-state"></span><span id="ghost-status" hidden></span><div class="challenge" id="challenge" hidden><b id="challenge-name"></b><small id="challenge-action"></small></div><div class="chain" id="chain" hidden><b id="chain-multiplier">×1</b><span id="chain-label">Серия</span><i><em id="chain-progress"></em></i></div></div>
     <nav aria-label="Настройки игры">
       <button class="utility" id="sound" type="button" aria-label="Включить звук" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m11 5-5 4H3v6h3l5 4V5Z"/><path id="sound-waves" d="m16 9 5 6m0-6-5 6"/></svg></button>
       <button class="utility" id="fullscreen" type="button" aria-label="Полный экран"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
@@ -28,16 +28,31 @@
       <button class="utility" id="pause" type="button" aria-label="Пауза" hidden><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
     </nav>
   </header>
+  <section class="missions-panel" id="missions-panel" aria-label="Задания на спуск" hidden>
+    <button id="missions-toggle" type="button" aria-expanded="true" aria-controls="ride-missions">Задания <b id="mission-count">0 / 3</b><span aria-hidden="true">⌃</span></button>
+    <ol id="ride-missions" class="mission-list"></ol>
+  </section>
   <section class="menu" id="menu">
+    <div class="menu-main">
     <p class="overline">СНОУБОРД · СВОБОДНЫЙ СПУСК</p><h1>Тихий склон</h1>
     <p class="menu-copy">Читай склон. Лови вылет. Держи баланс.</p>
     <label class="trail-label" for="trail">Маршрут</label>
     <select id="trail" aria-label="Выбрать маршрут"><option value="forest">Хвойный лес</option><option value="ridge" disabled>Дальний хребет · 300 м</option><option value="pass" disabled>Ночной перевал · 700 м</option></select>
     <p class="record-note" id="record-note">Лучший спуск: 0 м</p>
     <div class="menu-actions"><button class="primary" id="start" type="button">Ехать</button><button class="secondary" id="menu-help" type="button">Управление</button></div>
+    </div>
+    <div class="ride-extras">
+      <button class="ride-option" id="ghost-toggle" type="button" aria-pressed="true">Призрак · вкл</button>
+      <p class="ride-note" id="ghost-note">Первый спуск запишет твоего призрака.</p>
+      <button class="ride-option" id="wardrobe" type="button">Снаряжение · Следопыт</button>
+      <p class="ride-note" id="progress-note">Выполняй задания и открывай комплекты.</p>
+      <button class="text-button new-slope" id="new-slope" type="button" hidden>Новый случайный склон ↗</button>
+    </div>
+    <div class="menu-footer">
     <div class="sky-choices" aria-label="Освещение"><button data-sky="day" aria-pressed="false" type="button">День</button><button data-sky="sunset" aria-pressed="true" type="button">Закат</button><button data-sky="night" aria-pressed="false" type="button">Ночь</button></div>
     <button class="install" id="install" type="button" hidden>Установить на телефон</button>
     <p class="install-note" id="install-note" hidden>Запуск с иконки — без панелей Safari.</p>
+    </div>
   </section>
   <p class="rotate-note">Для широкого обзора поверни телефон</p>
   <div class="message" id="message" role="status" aria-live="polite" hidden></div>
@@ -55,9 +70,19 @@
     </div>
   </footer>
   <section class="overlay" id="pause-screen" hidden aria-labelledby="pause-title"><div class="sheet"><p class="overline">ПАУЗА</p><h2 id="pause-title">Продолжим спуск?</h2><button class="primary" id="resume" type="button">Продолжить</button><button class="secondary" id="restart-pause" type="button">Сначала</button><button class="text-button" id="menu-pause" type="button">Главное меню</button></div></section>
-  <section class="overlay" id="crash-screen" hidden aria-labelledby="crash-title"><div class="sheet"><p class="overline" id="record-label">ЕЩЁ ОДИН СПУСК</p><h2 id="crash-title">Попробуем ещё?</h2><p id="crash-reason">Приземляйся доской вдоль склона.</p><div class="result"><span><b id="result-distance">0</b> м</span><span><b id="result-score">0</b> очков</span></div><button class="primary" id="restart" type="button">Ехать снова</button><button class="text-button" id="menu-crash" type="button">Главное меню</button></div></section>
+  <section class="overlay" id="crash-screen" hidden aria-labelledby="crash-title"><div class="sheet"><p class="overline" id="record-label">ЕЩЁ ОДИН СПУСК</p><h2 id="crash-title">Попробуем ещё?</h2><p id="crash-reason">Приземляйся доской вдоль склона.</p><div class="result"><span><b id="result-distance">0</b> м</span><span><b id="result-score">0</b> очков</span></div><p class="result-missions" id="result-missions"></p><button class="primary" id="restart" type="button">Ехать снова</button><button class="text-button" id="menu-crash" type="button">Главное меню</button><button class="text-button" id="result-wardrobe" type="button">Снаряжение</button></div></section>
+  <dialog id="wardrobe-dialog" aria-labelledby="wardrobe-title">
+    <button class="close" id="close-wardrobe" type="button" aria-label="Закрыть снаряжение">×</button>
+    <p class="overline">ТВОЙ РАЙДЕР</p><h2 id="wardrobe-title">Снаряжение</h2>
+    <p class="wardrobe-note" id="wardrobe-progress"></p>
+    <div class="outfit-grid" id="outfit-grid"></div>
+    <p class="wardrobe-note">Комплекты меняют силуэт. Физика и управление одинаковые.</p>
+    <button class="primary" id="wardrobe-done" type="button">Готово</button>
+  </dialog>
   <dialog id="help-dialog" aria-labelledby="help-title">
     <button class="close" id="close-help" type="button" aria-label="Закрыть справку">×</button><h2 id="help-title">Четыре кнопки · весь склон</h2>
+    <div class="help-item"><span>Задания</span><p><b>Три цели на каждый спуск.</b> Следи за прогрессом слева вверху; список можно свернуть. Засчитываются завершённые трюки и посадки. За три задания откроется комплект «Парк», за 400 м одним спуском — «Альпинист», за двойное сальто — «Север». Выбирай комплект в «Снаряжении» главного меню или после падения.</p></div>
+    <div class="help-item"><span>Призрак</span><p><b>Повтори лучшую попытку.</b> «Повторить спуск» открывает ту же трассу с полупрозрачным райдером. Он показывает твою лучшую запись на этом маршруте и не сталкивается с игроком. «Новый случайный склон» создаёт другую трассу. «Сначала» повторяет текущий склон. Призрак отключается в меню; записи и снаряжение сохраняются на этом устройстве.</p></div>
     <div class="help-item"><span>← &nbsp; →</span><p><b>Переноси вес.</b> Задавай направление сальто на вылете. В воздухе наклон корректирует вращение, грэб ускоряет, а раскрытие замедляет. Отпускание сохраняет инерцию; встречный наклон помогает выровнять доску перед посадкой.</p></div>
     <div class="help-item"><span>Олли</span><p><b>Зажми → отпусти.</b> Присядь перед перегибом и отпусти кнопку на вылете. До 0,6 с удержания усиливает толчок. Быстрое касание — небольшой олли. На скорости холмы сами подбрасывают доску.</p></div>
     <div class="help-item"><span>Грэб</span><p><b>Зажми «Олли» в воздухе.</b> Райдер захватит доску и сгруппируется: вращение станет быстрее, а успешная посадка принесёт больше очков. Отпусти перед касанием снега.</p></div>

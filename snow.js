@@ -40,8 +40,8 @@ export function snowContactStep(snow,{speed,lean,brake,pressure,charge=0,compact
   // This is damped compaction, not a spring that can launch the rider upwards.
   const planing=velocity*velocity/(velocity*velocity+25);
   const immersionTarget=powder*snow.depth*limit(.22+.18*(1-planing)+Math.max(pressure-1,0)*.07+compaction*.12,.18,.56)
-    +packed*.004*limit(Math.max(pressure-1,0)+charge);
-  const immersion=Math.min(powder*snow.depth*.56+packed*.004,snowSink+(immersionTarget-snowSink)*(-Math.expm1(-6*dt)));
+    +packed*(.006+.007*limit(Math.max(pressure-1,0)+charge));
+  const immersion=Math.min(powder*snow.depth*.56+packed*.013,snowSink+(immersionTarget-snowSink)*(-Math.expm1(-6*dt)));
   const sinkTarget=powder*limit(.015+Math.max(lean,0)*.26+Math.max(pressure-1,0)*.025
     -Math.max(-lean,0)*.28-velocity*.006,0,snow.depth*.70);
   const sink=Math.min(powder*snow.depth*.70,noseSink+(sinkTarget-noseSink)*(-Math.expm1(-(sinkTarget>noseSink?4:7)*dt)));

@@ -15,13 +15,16 @@ function ride(f,seconds,input={},hz=240){
   return events;
 }
 
-test('the whole board settles into powder while ice and a neutral packed base remain firm',()=>{
+test('powder allows deep immersion, packed snow a small indentation and ice none',()=>{
   for(const kind of ['powder','packed','ice']){
     const f=flat(kind),initial=f.p.y;ride(f,.8);
     assert.equal(f.p.grounded,true);assert.equal(f.p.crashed,false);assert.equal(f.p.noseSink,0);
     if(kind==='powder'){
       assert.ok(f.p.snowSink>.08&&f.p.snowSink<.14);
       assert.ok(f.p.y-initial>.08,'the rider and board must move down together');
+    }else if(kind==='packed'){
+      assert.ok(f.p.snowSink>.004&&f.p.snowSink<.009);
+      assert.ok(f.p.y>initial&&f.p.y-initial<.01);
     }else{assert.equal(f.p.snowSink,0);assert.equal(f.p.y,initial);}
     assert.ok(f.bodyContact().clearance>.006);
   }
@@ -81,7 +84,7 @@ test('compacting a depression onto firm snow cannot inject an upwards jump veloc
     const f=flat();ride(f,.7,{lean:.6});
     f.snowAt=()=>({...SNOW_MATERIALS[kind],weights:{packed:+(kind==='packed'),powder:0,ice:+(kind==='ice')}});
     const events=ride(f,.25);
-    assert.ok(f.p.snowSink<.005);assert.equal(f.p.noseSink,0);
+    assert.ok(f.p.snowSink<.014);assert.equal(f.p.noseSink,0);
     assert.equal(f.p.crashed,false);assert.equal(f.p.grounded,true);
     assert.ok(Math.abs(f.p.vy)<.2);assert.equal(events.some(e=>e.type==='takeoff'),false);
   }

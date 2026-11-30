@@ -1,8 +1,12 @@
-import { SnowPhysics } from './physics.js';
+import { SnowPhysics,BOARD_GEOMETRY } from './physics.js';
 import { BoardInput } from './input.js';
 import { SnowAudio } from './audio.js';
 import { SnowScene } from './scene.js';
 import { bindGameViewport } from './viewport.js';
+import { RideProgression,RIDER_OUTFITS } from './progression.js';
+import { GhostRecorder,validateGhost,sampleGhost,isBetterGhost } from './ghost.js';
+import { drawSnowboarder } from './rider.js';
+import { makeRiderPose } from './rider-pose.js';
 
 const $ = id => document.getElementById(id);
 const scene = $('game'), canvas = $('landscape'), ctx = canvas.getContext('2d', {alpha:false});
@@ -29,6 +33,99 @@ let rideNumber=0;
 let record={distance:0,score:0};
 try { const saved=JSON.parse(localStorage.getItem('quiet-slope-v2-record')||'{}'); record.distance=Number(saved.distance)||0;record.score=Number(saved.score)||0; } catch {}
 
+function readLocal(key,fallback=null){try{const value=localStorage.getItem(key);return value?JSON.parse(value):fallback;}catch{return fallback;}}
+let storageNoticeShown=false;
+function writeLocal(key,value){
+  try{localStorage.setItem(key,JSON.stringify(value));return true;}
+  catch{if(!storageNoticeShown){storageNoticeShown=true;notify('Не удалось сохранить на устройстве. Прогресс остаётся в этой сессии.',5);}return false;}
+}
+const progression=new RideProgression({...record,...readLocal('quiet-slope-progression-v1',{})});
+const ghostRecords={};
+const dirtyGhosts=new Set();
+for(const trail of trails)ghostRecords[trail.id]=validateGhost(readLocal(`quiet-slope-ghost-v1-${trail.id}`),{profile:trail.id});
+let ghostEnabled=readLocal('quiet-slope-ghost-enabled',true)!==false;
+let recorder=null,ghostRun=null,rideFinished=true,rideOutfit=progression.equipped,wardrobeResumes=false;
+let runUnlocks=[];
+function persistProgress(){
+  writeLocal('quiet-slope-progression-v1',progression.snapshot);
+  for(const profile of dirtyGhosts)if(writeLocal(`quiet-slope-ghost-v1-${profile}`,ghostRecords[profile]))dirtyGhosts.delete(profile);
+}
+function checkpointGhost(){
+  if(!recorder||rideFinished)return;
+  const candidate=recorder.finish({distance:physics.distance,score:physics.score});
+  if(candidate&&candidate.duration>=.3&&candidate.distance>=1&&candidate.frames.length>=2&&isBetterGhost(candidate,ghostRecords[route.id])){
+    ghostRecords[route.id]=candidate;dirtyGhosts.add(route.id);
+  }
+  if(dirtyGhosts.has(route.id)&&writeLocal(`quiet-slope-ghost-v1-${route.id}`,ghostRecords[route.id]))dirtyGhosts.delete(route.id);
+}
+function finishRide(){if(rideFinished)return;checkpointGhost();persistProgress();rideFinished=true;}
+
+function updateMissions(){
+  const missions=progression.missions,list=$('ride-missions');
+  if(list.children.length!==missions.length){
+    list.replaceChildren(...missions.map(()=>{
+      const row=document.createElement('li'),line=document.createElement('div'),title=document.createElement('span');
+      line.className='mission-title';line.append(title,document.createElement('small'));
+      const bar=document.createElement('i');bar.setAttribute('aria-hidden','true');bar.append(document.createElement('b'));row.append(line,bar);return row;
+    }));
+  }
+  missions.forEach((mission,index)=>{
+    const row=list.children[index];row.classList.toggle('complete',mission.complete);
+    row.querySelector('span').textContent=(mission.complete?'✓ ':'')+mission.title;
+    row.querySelector('small').textContent=`${Math.floor(mission.progress)}/${mission.goal}${mission.id==='distance'?' м':''}`;
+    row.querySelector('i b').style.transform=`scaleX(${mission.progress/mission.goal})`;
+  });
+  const done=missions.filter(mission=>mission.complete).length;
+  $('mission-count').textContent=`${done} / 3`;
+  $('result-missions').textContent=`Задания: ${done} из 3${runUnlocks.length?' · Открыто: '+runUnlocks.join(', '):''}`;
+}
+
+function announceProgress(notices){
+  if(!notices.length)return;
+  persistProgress();updateMissions();
+  const unlocked=notices.filter(item=>item.type==='outfit-unlocked');
+  for(const item of unlocked)runUnlocks.push(item.outfit.name);
+  if(unlocked.length)notify(`Открыто снаряжение: ${unlocked.map(item=>item.outfit.name).join(', ')}. Выбери в меню.`,4);
+  else if(state==='playing')notify(`Задание выполнено: ${notices.filter(item=>item.type==='mission-complete').map(item=>item.mission.title).join(' · ')}`,3);
+  updateMissions();
+}
+
+function ghostFrame(){
+  if(!ghostEnabled||!ghostRun||!['playing','paused'].includes(state)||physics.p.falling)return null;
+  const frame=sampleGhost(ghostRun,physics.time);if(!frame)return null;
+  return {...frame,outfit:RIDER_OUTFITS.some(item=>item.id===ghostRun.outfit)?ghostRun.outfit:'classic',
+    opacity:Math.min(1,physics.time/.35,Math.max(0,(ghostRun.duration-physics.time)/.35))};
+}
+
+function renderWardrobe(){
+  $('wardrobe-progress').textContent=`Выполнено заданий: ${progression.completedCount} · Комплекты: ${RIDER_OUTFITS.filter(item=>progression.isUnlocked(item.id)).length} / ${RIDER_OUTFITS.length}`;
+  $('outfit-grid').replaceChildren(...RIDER_OUTFITS.map(outfit=>{
+    const unlocked=progression.isUnlocked(outfit.id),selected=outfit.id===progression.equipped;
+    const button=document.createElement('button');button.type='button';button.className='outfit-card';button.disabled=!unlocked;
+    button.dataset.outfit=outfit.id;button.setAttribute('aria-pressed',String(selected));
+    const preview=document.createElement('canvas');preview.className='outfit-preview';preview.setAttribute('aria-hidden','true');preview.width=240;preview.height=178;
+    const c=preview.getContext('2d');if(c){c.translate(120,161);c.scale(74,74);drawSnowboarder(c,{outfit:outfit.id,ink:'#14384a',pose:makeRiderPose({boardGeometry:BOARD_GEOMETRY,crouch:.3,speed:8})});}
+    const name=document.createElement('strong');name.textContent=outfit.name;
+    const description=document.createElement('small');description.textContent=outfit.description;
+    const condition=document.createElement('em');condition.textContent=selected?'Надето':unlocked?'Надеть':outfit.requirement;
+    button.append(preview,name,description,condition);
+    button.addEventListener('click',()=>{
+      if(progression.equip(outfit.id)){
+        persistProgress();renderWardrobe();updateMenu();
+        $('outfit-grid').querySelector(`[data-outfit="${outfit.id}"]`).focus();
+      }
+    });
+    return button;
+  }));
+}
+function openWardrobe(){wardrobeResumes=state==='playing';if(wardrobeResumes)pauseRide();releaseInput();renderWardrobe();if(!$('wardrobe-dialog').open)$('wardrobe-dialog').showModal();}
+for(const id of ['wardrobe','result-wardrobe'])$(id).addEventListener('click',openWardrobe);
+for(const id of ['close-wardrobe','wardrobe-done'])$(id).addEventListener('click',()=>$('wardrobe-dialog').close());
+$('wardrobe-dialog').addEventListener('close',()=>{if(wardrobeResumes)resumeRide();wardrobeResumes=false;});
+$('ghost-toggle').addEventListener('click',()=>{ghostEnabled=!ghostEnabled;writeLocal('quiet-slope-ghost-enabled',ghostEnabled);updateMenu();});
+$('new-slope').addEventListener('click',()=>startRide({fresh:true}));
+$('missions-toggle').addEventListener('click',()=>{const open=$('missions-toggle').getAttribute('aria-expanded')!=='true';$('missions-toggle').setAttribute('aria-expanded',String(open));$('ride-missions').hidden=!open;});
+
 function saveRecord() {
   const best=physics.distance>record.distance;
   record.distance=Math.max(record.distance,Math.floor(physics.distance));record.score=Math.max(record.score,physics.score);
@@ -38,8 +135,14 @@ function saveRecord() {
 function updateMenu(){
   $('record-note').textContent=`Лучший спуск: ${record.distance.toLocaleString('ru-RU')} м`;
   for(const option of $('trail').options){const trail=trails.find(t=>t.id===option.value);option.disabled=record.distance<trail.unlock;option.textContent=option.disabled?`${trail.name} · после ${trail.unlock} м`:trail.name;}
+  const best=ghostRecords[route.id];
+  $('start').textContent=best?'Повторить спуск':'Ехать';$('new-slope').hidden=!best;
+  $('ghost-toggle').setAttribute('aria-pressed',String(ghostEnabled));$('ghost-toggle').textContent=`Призрак · ${ghostEnabled?'вкл':'выкл'}`;
+  $('ghost-note').textContent=best?`Трасса рекорда · ${Math.floor(best.distance)} м. «Новый склон» создаёт другую трассу.`:'Первый спуск запишет твоего призрака. Он появится при повторе той же трассы.';
+  $('wardrobe').textContent=`Снаряжение · ${RIDER_OUTFITS.find(item=>item.id===progression.equipped).name}`;
+  $('progress-note').textContent=`Заданий: ${progression.completedCount} · Комплекты ${RIDER_OUTFITS.filter(item=>progression.isUnlocked(item.id)).length}/4`;
 }
-$('trail').addEventListener('change',()=>{route=trails.find(t=>t.id===$('trail').value);physics.reset(route.seed,route.id);renderer.reset();});
+$('trail').addEventListener('change',()=>{route=trails.find(t=>t.id===$('trail').value);physics.reset(route.seed,route.id);renderer.reset();updateMenu();});
 function releaseInput() {
   input.reset(); physics.clearInput();
   for(const button of document.querySelectorAll('[data-action]')) {button.classList.remove('pressed');button.setAttribute('aria-pressed','false');}
@@ -48,21 +151,31 @@ function setState(next) {
   state=next;scene.dataset.state=next;releaseInput();
   $('menu').hidden=next!=='menu';$('hud').hidden=next==='menu';$('controls').hidden=next!=='playing';
   $('pause').hidden=next!=='playing';$('pause-screen').hidden=next!=='paused';$('crash-screen').hidden=next!=='crashed';
+  $('missions-panel').hidden=next!=='playing';
   $('message').hidden=true;$('trick').classList.remove('show');$('air-time').hidden=true;$('balance').hidden=true;
   audio.active(soundOn&&next==='playing');
 }
 function notify(text,seconds=4) {$('message').textContent=text;$('message').hidden=false;noticeUntil=clock+seconds;}
-function startRide() {
-  const freshSeed=(Date.now()^Math.imul(++rideNumber,7919)^route.seed)>>>0;
+function startRide(options={}) {
+  if(!rideFinished){saveRecord();finishRide();}
+  const best=ghostRecords[route.id];
+  const supplied=Number.isInteger(options.seed)&&options.seed>=0&&options.seed<=0xffffffff;
+  let freshSeed=supplied?options.seed:!options.fresh&&best?best.seed:(Date.now()^Math.imul(++rideNumber,7919)^route.seed)>>>0;
+  if(!supplied&&(options.fresh||!best)&&(freshSeed===best?.seed||freshSeed===physics.seed))freshSeed=(freshSeed+0x9e3779b9)>>>0;
   physics.reset(freshSeed,route.id);renderer.reset();
+  rideOutfit=progression.equipped;runUnlocks=[];rideFinished=false;
+  ghostRun=best?.seed===freshSeed?best:null;
+  recorder=new GhostRecorder({seed:freshSeed,profile:route.id,outfit:rideOutfit});recorder.capture(0,physics.p);
+  progression.startRide({seed:freshSeed,profile:route.id});updateMissions();
   firstJump=false;firstLanding=false;firstManual=false;firstTakeoff=false;setState('playing');
   notify('Впереди валун: зажми «Олли» и отпусти перед ним.',4);updateHud();
   if(soundOn)audio.init();
   if(matchMedia('(pointer:coarse)').matches&&!isAppMode()&&canFullscreen()) enterFullscreen(false);
 }
-function pauseRide(){if(state==='playing'){saveRecord();setState('paused');$('resume').focus();}}
+function restartRide(){startRide({seed:physics.seed});}
+function pauseRide(){if(state==='playing'){saveRecord();checkpointGhost();persistProgress();setState('paused');$('resume').focus();}}
 function resumeRide(){if(state==='paused'){setState('playing');lastTime=performance.now();}}
-function mainMenu(){saveRecord();physics.reset(route.seed,route.id);renderer.reset();setState('menu');updateMenu();}
+function mainMenu(){saveRecord();finishRide();physics.reset(route.seed,route.id);renderer.reset();setState('menu');updateMenu();}
 async function enterFullscreen(manual=true){
   if(isAppMode()){gameViewport.sync();return;}
   if(!canFullscreen()){if(manual)openInstallGuide();return;}
@@ -82,7 +195,8 @@ $('fullscreen').addEventListener('click',()=>{
   }
   else enterFullscreen();
 });
-for(const id of ['start','restart','restart-pause'])$(id).addEventListener('click',startRide);
+$('start').addEventListener('click',()=>startRide());
+for(const id of ['restart','restart-pause'])$(id).addEventListener('click',restartRide);
 $('pause').addEventListener('click',pauseRide);$('resume').addEventListener('click',resumeRide);
 for(const id of ['menu-pause','menu-crash'])$(id).addEventListener('click',mainMenu);
 function openHelp(){helpResumes=state==='playing';if(helpResumes)pauseRide();releaseInput();if(!$('help-dialog').open)$('help-dialog').showModal();}
@@ -103,19 +217,19 @@ for(const button of document.querySelectorAll('[data-action]')){
   button.addEventListener('blur',()=>input.release(`button:${button.id}`));
 }
 window.addEventListener('keydown',event=>{
-  if($('help-dialog').open||$('install-dialog').open)return;
+  if($('help-dialog').open||$('install-dialog').open||$('wardrobe-dialog').open)return;
   if(event.target.closest('button')&&['Enter','Space'].includes(event.code))return;
   if(keyActions[event.code])event.preventDefault();
   if(!event.repeat&&['Escape','KeyP'].includes(event.code)){if(state==='playing')pauseRide();else if(state==='paused')resumeRide();return;}
-  if(!event.repeat&&event.code==='KeyR'&&state!=='menu'){startRide();return;}
+  if(!event.repeat&&event.code==='KeyR'&&state!=='menu'){restartRide();return;}
   if(!event.repeat&&event.code==='KeyM'){toggleSound();return;}
-  if(!event.repeat&&['Enter','Space'].includes(event.code)&&['menu','crashed'].includes(state)){startRide();return;}
+  if(!event.repeat&&['Enter','Space'].includes(event.code)&&['menu','crashed'].includes(state)){if(state==='crashed')restartRide();else startRide();return;}
   if(state==='playing'&&!physics.p.falling&&!event.repeat&&keyActions[event.code])input.press(`key:${event.code}`,keyActions[event.code]);
 });
 window.addEventListener('keyup',event=>input.release(`key:${event.code}`));
 window.addEventListener('blur',()=>{releaseInput();pauseRide();});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseInput();pauseRide();}});
-window.addEventListener('pagehide',saveRecord);
+window.addEventListener('pagehide',()=>{saveRecord();checkpointGhost();persistProgress();});
 function toggleSound(){soundOn=!soundOn;if(soundOn)audio.init();audio.active(soundOn&&state==='playing');$('sound').setAttribute('aria-pressed',String(soundOn));$('sound').setAttribute('aria-label',soundOn?'Выключить звук':'Включить звук');$('sound-waves').setAttribute('d',soundOn?'M15 8c3 2 3 6 0 8m3-11c5 4 5 10 0 14':'m16 9 5 6m0-6-5 6');}
 $('sound').addEventListener('click',toggleSound);
 for(const button of document.querySelectorAll('[data-sky]'))button.addEventListener('click',()=>{
@@ -166,7 +280,7 @@ function handleEvents(){
     }
     if((event.type==='body-impact'||event.type==='board-impact')&&soundOn&&event.impact>2&&clock-lastCrashSound>.18){audio.crash(event.impact);lastCrashSound=clock;}
     if(event.type==='crash'){
-      const best=saveRecord();$('record-label').textContent=best?'НОВЫЙ РЕКОРД':'ЕЩЁ ОДИН СПУСК';
+      const best=saveRecord();finishRide();updateMissions();$('record-label').textContent=best?'НОВЫЙ РЕКОРД':'ЕЩЁ ОДИН СПУСК';
       $('result-distance').textContent=Math.floor(physics.distance);$('result-score').textContent=physics.score;
       const bodyNames={head:'Голова',torso:'Корпус',hood:'Плечо',backpack:'Спина',leg:'Нога',knee:'Колено',arm:'Рука',elbow:'Локоть',hand:'Кисть'};
       $('crash-reason').textContent=event.cause==='powder-catch'?'Нос глубоко зарылся в пухляке — доску остановило, райдер полетел вперёд.'
@@ -187,6 +301,11 @@ function updateHud(){
   $('air-time').hidden=physics.p.grounded||physics.p.onObstacle||physics.p.falling||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
   $('section-name').textContent=`${physics.terrain(physics.p.x+4).label} · ${physics.p.snow.label}`;
   $('surface-state').textContent=physics.p.crashed?'Падение':physics.p.falling?'Срыв с доски':physics.p.snowPlough>.35?'Глубоко зарылся · разгрузи ←':physics.p.noseSink>.07?'Нос зарывается · разгрузи ←':physics.p.edgeSlip>.2?'Срыв канта · отпусти тормоз':physics.p.springLoad>.45?'Опора загружена · отпускай олли':physics.p.snowSink>.045?'Пухляк · держи нос свободным':'';
+  const ghost=ghostRun&&ghostEnabled?sampleGhost(ghostRun,physics.time):null;
+  $('ghost-status').hidden=!ghostRun||!ghostEnabled;
+  if(ghost){const gap=Math.round(ghost.x-physics.p.x);$('ghost-status').textContent=Math.abs(gap)<2?'Призрак рядом':gap>0?`Призрак впереди · ${gap} м`:`Ты впереди · ${-gap} м`;}
+  else if(ghostRun)$('ghost-status').textContent=physics.distance>=ghostRun.distance?'Рекорд пройден':`Рекордная отметка · ${Math.floor(ghostRun.distance)} м`;
+  updateMissions();
   nextChallenge=physics.hazardsEnabled&&!physics.p.falling?physics.obstacles.ahead(physics.p.x-.9,22):null;
   $('challenge').hidden=!nextChallenge;
   if(nextChallenge){
@@ -219,7 +338,9 @@ function frame(now){
   if(state!=='paused')clock+=dt;
   let control={lean:0,brake:false,jump:false};
   if(state==='playing'){
-    control=input.snapshot();physics.update(dt,control);handleEvents();
+    control=input.snapshot();physics.update(dt,control);recorder?.capture(physics.time,physics.p);
+    const progressNotices=progression.update({distance:physics.distance,score:physics.score,events:physics.events,chain:physics.tricks.chainState});
+    handleEvents();announceProgress(progressNotices);
     if(physics.p.falling)$('controls').hidden=true;
     if(state==='playing'&&!firstManual&&physics.p.balancePivot===-1){firstManual=true;notify('Не держи ← постоянно. Лови баланс короткими нажатиями →.',4);}
     $('charge-fill').style.transform=`scaleX(${physics.jumpCharge})`;
@@ -237,7 +358,8 @@ function frame(now){
   }
   if(clock>noticeUntil)$('message').hidden=true;
   if(clock>trickUntil)$('trick').classList.remove('show');
-  const shot=renderer.draw({physics,state,dt:state==='paused'?0:dt,clock,skyValue:getSkyValue(dt),control,route:route.id});
+  const shot=renderer.draw({physics,state,dt:state==='paused'?0:dt,clock,skyValue:getSkyValue(dt),control,route:route.id,
+    outfit:state==='menu'?progression.equipped:rideOutfit,ghost:ghostFrame()});
   scene.dataset.riderHeight=String(shot.riderHeight);scene.dataset.parallax=shot.offsets.join(',');
   scene.style.setProperty('--ink',shot.ink);scene.dataset.skyTheme=shot.night>.5?'night':'day';
   requestAnimationFrame(frame);

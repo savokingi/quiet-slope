@@ -2,6 +2,7 @@ import { drawSnowSurface } from './snow-renderer.js';
 import { BOARD_GEOMETRY } from './physics.js';
 import { drawSnowboarder, drawCrashSnowboarder } from './rider.js';
 import { drawCourseObstacles } from './obstacles.js';
+import { makeRiderPose } from './rider-pose.js';
 
 const sceneMix = (a, b, t) => a + (b - a) * t;
 const sceneClamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -114,7 +115,7 @@ export class SnowScene {
   sx(x) { return (x - this.x) * this.scale; }
   sy(y) { return (y - this.y) * this.scale; }
 
-  draw({ physics, state, dt, clock, skyValue = 1, control = {}, route = 'forest' }) {
+  draw({ physics, state, dt, clock, skyValue = 1, control = {}, route = 'forest',outfit='classic',ghost=null }) {
     const c = this.ctx, p = physics.p, running = state === 'playing';
     this.camera(dt, physics, state);
     const cameraX=this.x,cameraY=this.y;
@@ -141,10 +142,11 @@ export class SnowScene {
     this.drawWoodland(palette, route);
     this.drawGround(palette, physics);
     this.drawLight(palette, .12);
+    if(ghost)this.drawGhost(palette,physics,ghost);
     drawCourseObstacles(c,{items:physics.obstaclesBetween(this.x-5,this.x+this.width/this.scale+5),sx:x=>this.sx(x),sy:y=>this.sy(y),scale:this.scale,palette,physics});
     this.drawSnow(palette);
     const snowCover=this.captureNoseSnow(physics);
-    this.drawRider(palette, physics, clock);
+    this.drawRider(palette, physics, clock,outfit);
     this.coverBuriedNose(snowCover,physics);
     this.drawWeather(palette, clock, physics.time, state);
     if(!this.reducedMotion&&this.crashFlash>.001){c.fillStyle=`rgba(250,245,226,${this.crashFlash})`;c.fillRect(0,0,this.width,this.height);}
@@ -336,25 +338,39 @@ export class SnowScene {
       sx:x=>this.sx(x),sy:y=>this.sy(y),x:this.x,physics,palette,traces:this.traces});
   }
 
-  drawRider(palette, physics, clock) {
+  clipAboveSnow(physics) {
+    const c=this.ctx;c.beginPath();c.moveTo(0,-10);c.lineTo(this.width,-10);
+    for(let x=this.width/this.scale+this.x;x>=this.x-.2;x-=.14)c.lineTo(this.sx(x),this.sy(physics.terrain(x).y));
+    c.closePath();c.clip();
+  }
+
+  drawGhost(palette,physics,ghost) {
+    const c=this.ctx,x=this.sx(ghost.x);
+    if(x<-120||x>this.width+120)return;
+    const pose=makeRiderPose({boardGeometry:BOARD_GEOMETRY,crouch:ghost.crouch,lean:ghost.lean,
+      air:ghost.air,grab:ghost.grab,tailPress:ghost.tailPress,grind:ghost.grindTurn,speed:7,clock:physics.time});
+    c.save();this.clipAboveSnow(physics);
+    c.globalAlpha=.27*(ghost.opacity??1);c.translate(x,this.sy(ghost.y));c.rotate(ghost.angle);c.scale(this.scale,this.scale);
+    drawSnowboarder(c,{pose,ink:palette.rider,outfit:ghost.outfit});c.restore();
+  }
+
+  drawRider(palette, physics, clock,outfit) {
     const c=this.ctx,p=physics.p;
     if(physics.crashMotion){
-      c.save();c.beginPath();c.moveTo(0,-10);c.lineTo(this.width,-10);
-      for(let x=this.width/this.scale+this.x;x>=this.x-.2;x-=.14)c.lineTo(this.sx(x),this.sy(physics.terrain(x).y));
-      c.closePath();c.clip();
+      c.save();this.clipAboveSnow(physics);
       c.translate(-this.x*this.scale,-this.y*this.scale);c.scale(this.scale,this.scale);
-      drawCrashSnowboarder(c,{motion:physics.crashMotion,ink:palette.rider});c.restore();return;
+      drawCrashSnowboarder(c,{motion:physics.crashMotion,ink:palette.rider,outfit});c.restore();return;
     }
     c.save();c.translate(this.sx(p.x),this.sy(p.y));c.rotate(p.angle);c.scale(this.scale,this.scale);
     drawSnowboarder(c,{pose:p.riderPose,crouch:this.poseCrouch,lean:this.poseLean,air:!p.grounded,speed:p.vx,clock,
-      charge:physics.jumpCharge,grab:p.grab,impact:this.landing,ink:palette.rider,light:palette.light,boardGeometry:BOARD_GEOMETRY});
+      charge:physics.jumpCharge,grab:p.grab,impact:this.landing,ink:palette.rider,light:palette.light,boardGeometry:BOARD_GEOMETRY,outfit});
     c.restore();
   }
 
   captureNoseSnow(physics) {
     const p=physics.p;
-    if(physics.crashMotion||!p.grounded||Math.max(p.snowSink,p.noseSink)<.008||Math.cos(p.angle)<.3)return null;
-    const from=p.x+(p.snowSink>.008?-1.12:.10),to=p.x+BOARD_GEOMETRY.halfLength*Math.cos(p.angle)+.18;
+    if(physics.crashMotion||!p.grounded||Math.max(p.snowSink,p.noseSink)<.003||Math.cos(p.angle)<.3)return null;
+    const from=p.x+(p.snowSink>.003?-1.12:.10),to=p.x+BOARD_GEOMETRY.halfLength*Math.cos(p.angle)+.18;
     const left=Math.max(0,Math.floor(this.sx(from))),right=Math.min(this.width,Math.ceil(this.sx(to)));
     const top=Math.max(0,Math.floor(Math.min(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))-3));
     const bottom=Math.min(this.height,Math.ceil(Math.max(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))+.65*this.scale));
