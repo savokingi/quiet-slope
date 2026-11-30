@@ -71,6 +71,7 @@ export function makeRiderPose({
 
   return {
     boardGeometry, boardTop, boardScale, bootScale, jacketScale, packScale, hip, shoulder, head, headAngle, flutter,
+    bindings:{back:[backAnkle[0],boardTop],front:[frontAnkle[0],boardTop]},
     backAnkle, frontAnkle, backHip, frontHip, backKnee, frontKnee,
     backShoulder, frontShoulder, backWrist, frontWrist, backElbow, frontElbow,
   };

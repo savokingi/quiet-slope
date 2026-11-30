@@ -1,417 +1,251 @@
 import { makeRiderPose } from './rider-pose.js';
 
-function riderColors(ink) {
-  return {
-    sole: ink, deep: ink, shadow: ink, ink,
-    cloth: ink, litCloth: ink, leather: ink,
-    seam: ink, rim: ink, edge: ink, visor: ink,
-  };
-}
-
 function section(start, end) {
-  const dx = end[0] - start[0], dy = end[1] - start[1];
-  const length = Math.hypot(dx, dy) || .0001;
-  return (along, across = 0) => [start[0] + dx * along - dy / length * across,
-    start[1] + dy * along + dx / length * across];
+  const dx=end[0]-start[0],dy=end[1]-start[1],length=Math.hypot(dx,dy)||.0001;
+  return (along,across=0)=>[start[0]+dx*along-dy/length*across,start[1]+dy*along+dx/length*across];
 }
 
-function fill(c, color, path) {
-  c.beginPath();
-  path(c);
-  c.closePath();
-  c.fillStyle = color;
-  c.fill();
+function fill(c,ink,path) {
+  c.beginPath();path(c);c.closePath();c.fillStyle=ink;c.fill();
 }
 
-function stroke(c, color, width, path) {
-  c.beginPath();
-  path(c);
-  c.strokeStyle = color;
-  c.lineWidth = width;
-  c.stroke();
+function stroke(c,ink,width,path) {
+  c.beginPath();path(c);c.strokeStyle=ink;c.lineWidth=width;c.stroke();
 }
 
-function garment(c, upper, lower, widths, color) {
-  const [root, upperVolume, bend, lowerVolume, hem] = widths;
-  fill(c, color, (p) => {
-    p.moveTo(...upper(-.10, -root));
-    p.bezierCurveTo(...upper(.04, -upperVolume), ...upper(.48, -upperVolume), ...upper(.78, -bend));
-    p.bezierCurveTo(...upper(1.08, -bend), ...lower(.15, -lowerVolume), ...lower(.38, -lowerVolume));
-    p.quadraticCurveTo(...lower(.77, -hem * 1.1), ...lower(1, -hem));
-    p.quadraticCurveTo(...lower(1.08, 0), ...lower(1, hem));
-    p.bezierCurveTo(...lower(.75, hem * 1.12), ...lower(.42, lowerVolume), ...lower(.26, bend * .86));
-    p.bezierCurveTo(...lower(.06, bend * .84), ...upper(.91, bend * .73), ...upper(.70, bend * .87));
-    p.bezierCurveTo(...upper(.43, upperVolume * .89), ...upper(.15, upperVolume), ...upper(-.10, root));
-    p.quadraticCurveTo(...upper(-.24, 0), ...upper(-.10, -root));
-  });
-}
-
-function drawBoard(c, colors, g, boardScale) {
-  const trace = (p, offset = 0) => {
-    p.moveTo(-g.tipCenterX, g.tipCenterY + offset);
-    p.quadraticCurveTo(-g.tipControlX, g.baseCenterY + offset, -g.baseHalfLength, g.baseCenterY + offset);
-    p.lineTo(g.baseHalfLength, g.baseCenterY + offset);
-    p.quadraticCurveTo(g.tipControlX, g.baseCenterY + offset, g.tipCenterX, g.tipCenterY + offset);
-  };
-  c.save();
-  c.scale(boardScale, 1);
-  stroke(c, colors.deep, g.thickness, trace);
-  stroke(c, colors.rim, .012, (p) => trace(p, -g.thickness / 2 + .015));
-  stroke(c, colors.ink, .008, (p) => trace(p, g.thickness / 2 - .009));
-  c.restore();
-}
-
-function drawBoot(c, colors, x, boardTop, direction, near, boardScale, bootScale) {
-  c.save();
-  c.translate(x, boardTop);
-  c.scale(direction, 1);
-  c.save();
-  c.scale(boardScale, 1);
-  fill(c, colors.deep, (p) => {
-    p.moveTo(-.155, -.025);
-    p.quadraticCurveTo(-.172, -.047, -.135, -.07);
-    p.lineTo(.183, -.072);
-    p.quadraticCurveTo(.205, -.055, .201, -.027);
-    p.lineTo(.175, .004);
-    p.lineTo(-.126, .004);
-  });
-  stroke(c, colors.leather, .009, (p) => {
-    p.moveTo(-.108, -.02);
-    p.lineTo(.151, -.02);
-  });
-  c.restore();
-  c.scale(bootScale, 1);
-  fill(c, near ? colors.cloth : colors.shadow, (p) => {
-    p.moveTo(-.09, -.235);
-    p.quadraticCurveTo(-.016, -.258, .061, -.226);
-    p.bezierCurveTo(.074, -.212, .059, -.171, .099, -.145);
-    p.bezierCurveTo(.119, -.131, .16, -.133, .175, -.108);
-    p.quadraticCurveTo(.193, -.077, .169, -.061);
-    p.quadraticCurveTo(.002, -.057, -.112, -.064);
-    p.quadraticCurveTo(-.135, -.084, -.121, -.128);
-    p.lineTo(-.117, -.204);
-    p.quadraticCurveTo(-.121, -.23, -.09, -.235);
-  });
-  fill(c, colors.deep, (p) => {
-    p.moveTo(-.119, -.205);
-    p.quadraticCurveTo(-.094, -.21, -.087, -.178);
-    p.lineTo(-.075, -.097);
-    p.quadraticCurveTo(-.037, -.081, .081, -.086);
-    p.quadraticCurveTo(.099, -.079, .093, -.053);
-    p.quadraticCurveTo(-.045, -.036, -.12, -.057);
-    p.quadraticCurveTo(-.144, -.099, -.119, -.205);
-  });
-  stroke(c, colors.leather, .013, (p) => {
-    p.moveTo(-.067, -.153);
-    p.quadraticCurveTo(.005, -.207, .068, -.173);
-    p.moveTo(.037, -.097);
-    p.quadraticCurveTo(.058, -.144, .111, -.139);
-  });
-  fill(c, colors.rim, (p) => p.roundRect(.015, -.168, .046, .023, .006));
-  fill(c, colors.deep, (p) => p.roundRect(.026, -.164, .018, .014, .003));
-  c.restore();
-}
-
-function drawLeg(c, colors, hip, knee, ankle, near) {
-  const upper = section(hip, knee), lower = section(knee, ankle);
-  garment(c, upper, lower, [.105, .142, .113, .096, .092], near ? colors.cloth : colors.shadow);
-  fill(c, near ? colors.litCloth : colors.ink, (p) => {
-    p.moveTo(...upper(.09, -.104));
-    p.quadraticCurveTo(...upper(.49, -.13), ...upper(.83, -.079));
-    p.quadraticCurveTo(...lower(.06, -.078), ...lower(.29, -.072));
-    p.quadraticCurveTo(...lower(.65, -.069), ...lower(.91, -.055));
-    p.quadraticCurveTo(...lower(.35, -.03), ...lower(.24, -.02));
-    p.quadraticCurveTo(...lower(-.02, -.013), ...upper(.78, -.015));
-    p.quadraticCurveTo(...upper(.42, -.06), ...upper(.09, -.104));
-  });
-  stroke(c, near ? colors.seam : colors.leather, .009, (p) => {
-    p.moveTo(...upper(.25, -.098));
-    p.quadraticCurveTo(...upper(.58, -.105), ...upper(.84, -.076));
-    p.quadraticCurveTo(...lower(.13, -.076), ...lower(.40, -.068));
-    p.moveTo(...upper(.31, .067));
-    p.quadraticCurveTo(...upper(.47, .038), ...upper(.59, .057));
-  });
-  stroke(c, colors.shadow, .018, (p) => {
-    p.moveTo(...upper(.82, .069));
-    p.quadraticCurveTo(...upper(.93, .013), ...lower(.13, .037));
-    p.moveTo(...lower(.35, .068));
-    p.quadraticCurveTo(...lower(.41, .016), ...lower(.51, -.007));
-    p.moveTo(...lower(.66, -.067));
-    p.quadraticCurveTo(...lower(.73, -.028), ...lower(.75, .023));
-  });
-  fill(c, colors.ink, (p) => {
-    p.moveTo(...lower(.81, -.089));
-    p.quadraticCurveTo(...lower(.89, -.012), ...lower(.83, .089));
-    p.lineTo(...lower(1.03, .087));
-    p.quadraticCurveTo(...lower(1.1, .003), ...lower(1, -.089));
+// Cloth follows the joint chain. Small changes in the outline describe the
+// folded knee/elbow and gathered cuffs without adding a second colour.
+function garment(c,upper,lower,widths,ink,fold) {
+  const [root,volume,bend,calf,hem]=widths;
+  fill(c,ink,p=>{
+    p.moveTo(...upper(-.08,-root));
+    p.bezierCurveTo(...upper(.06,-volume),...upper(.40,-volume),...upper(.67,-bend));
+    p.lineTo(...upper(.76,-bend-fold*.45));
+    p.quadraticCurveTo(...upper(.94,-bend-fold),...lower(.13,-calf));
+    p.quadraticCurveTo(...lower(.29,-calf*.97),...lower(.47,-calf));
+    p.lineTo(...lower(.56,-calf-fold*.28));
+    p.lineTo(...lower(.62,-calf*.80));
+    p.quadraticCurveTo(...lower(.79,-hem*.92),...lower(.88,-hem));
+    p.lineTo(...lower(.91,-hem-fold*.32));
+    p.lineTo(...lower(1.04,-hem*.94));
+    p.quadraticCurveTo(...lower(1.08,0),...lower(1.02,hem));
+    p.lineTo(...lower(.88,hem+fold*.22));
+    p.lineTo(...lower(.86,hem*.80));
+    p.quadraticCurveTo(...lower(.60,calf*.90),...lower(.40,calf*.90));
+    p.lineTo(...lower(.32,calf+fold*.30));
+    p.quadraticCurveTo(...lower(.17,bend*.74),...upper(.94,bend*.63));
+    p.lineTo(...upper(.83,bend*.88));
+    p.bezierCurveTo(...upper(.58,volume*.92),...upper(.19,volume*.96),...upper(-.08,root));
+    p.quadraticCurveTo(...upper(-.20,0),...upper(-.08,-root));
   });
 }
 
-function drawMitten(c, colors, wrist, angle, near) {
-  c.save();
-  c.translate(...wrist);
-  c.rotate(angle);
-  fill(c, near ? colors.deep : colors.shadow, (p) => {
-    p.moveTo(-.041, -.056);
-    p.quadraticCurveTo(.009, -.077, .057, -.063);
-    p.bezierCurveTo(.117, -.054, .141, -.035, .129, .007);
-    p.quadraticCurveTo(.113, .042, .066, .032);
-    p.quadraticCurveTo(.075, .067, .045, .075);
-    p.quadraticCurveTo(.012, .076, -.041, .039);
-  });
-  stroke(c, colors.leather, .011, (p) => {
-    p.moveTo(.021, -.048);
-    p.quadraticCurveTo(.064, -.051, .098, -.031);
-    p.moveTo(.066, .027);
-    p.quadraticCurveTo(.045, .017, .03, .025);
+function drawBoard(c,ink,g,boardScale) {
+  c.save();c.scale(boardScale,1);
+  stroke(c,ink,g.thickness,p=>{
+    p.moveTo(-g.tipCenterX,g.tipCenterY);
+    p.quadraticCurveTo(-g.tipControlX,g.baseCenterY,-g.baseHalfLength,g.baseCenterY);
+    p.lineTo(g.baseHalfLength,g.baseCenterY);
+    p.quadraticCurveTo(g.tipControlX,g.baseCenterY,g.tipCenterX,g.tipCenterY);
   });
   c.restore();
 }
 
-function drawArm(c, colors, shoulder, elbow, wrist, near) {
-  const upper = section(shoulder, elbow), lower = section(elbow, wrist);
-  const angle = Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]);
-  drawMitten(c, colors, wrist, angle, near);
-  garment(c, upper, lower, [.074, .102, .075, .069, .056], near ? colors.cloth : colors.shadow);
-  fill(c, near ? colors.litCloth : colors.ink, (p) => {
-    const top = near ? -1 : 1;
-    p.moveTo(...upper(.02, top * .067));
-    p.quadraticCurveTo(...upper(.47, top * .102), ...upper(.78, top * .059));
-    p.quadraticCurveTo(...lower(.24, top * .068), ...lower(.49, top * .051));
-    p.quadraticCurveTo(...lower(.68, top * .041), ...lower(.87, top * .047));
-    p.quadraticCurveTo(...lower(.63, top * .012), ...lower(.23, top * .027));
-    p.quadraticCurveTo(...upper(.64, top * .018), ...upper(.02, top * .067));
+function drawBinding(c,ink,x,boardTop,direction,boardScale) {
+  c.save();c.translate(x,boardTop);c.scale(direction*boardScale,1);
+  // Heel cup, toe ramp and highback belong to the board, even after a fall.
+  fill(c,ink,p=>{
+    p.moveTo(-.151,.004);p.lineTo(.172,.004);
+    p.quadraticCurveTo(.207,-.009,.204,-.038);
+    p.lineTo(.185,-.058);p.lineTo(.156,-.048);p.lineTo(-.108,-.048);
+    p.quadraticCurveTo(-.146,-.101,-.139,-.172);
+    p.lineTo(-.126,-.230);p.quadraticCurveTo(-.130,-.249,-.146,-.248);
+    p.quadraticCurveTo(-.163,-.241,-.162,-.218);
+    p.lineTo(-.172,-.108);p.quadraticCurveTo(-.174,-.043,-.151,.004);
   });
-  stroke(c, colors.shadow, .016, (p) => {
-    p.moveTo(...upper(.69, .058));
-    p.quadraticCurveTo(...upper(.81, .014), ...lower(.14, .027));
-    p.moveTo(...lower(.57, .049));
-    p.quadraticCurveTo(...lower(.64, .006), ...lower(.72, -.014));
-  });
-  fill(c, colors.leather, (p) => {
-    p.moveTo(...lower(.86, -.054));
-    p.quadraticCurveTo(...lower(.96, -.009), ...lower(.88, .054));
-    p.lineTo(...lower(1.02, .055));
-    p.quadraticCurveTo(...lower(1.12, 0), ...lower(1.02, -.054));
-  });
-}
-
-function drawJacket(c, colors, pose) {
-  const { shoulder, hip, flutter, jacketScale, packScale } = pose;
-  c.save();
-  c.translate(...shoulder);
-  c.rotate(Math.atan2(shoulder[0] - hip[0], hip[1] - shoulder[1]));
-  const length = Math.hypot(hip[0] - shoulder[0], hip[1] - shoulder[1]);
-  c.scale(jacketScale, length / .59);
-  c.save();
-  c.scale(packScale, 1);
-  fill(c, colors.deep, (p) => {
-    p.moveTo(-.06, .019);
-    p.bezierCurveTo(-.142, -.021, -.241, .022, -.261, .116);
-    p.bezierCurveTo(-.316, .171, -.321, .281, -.31, .352);
-    p.bezierCurveTo(-.302, .437, -.246, .493, -.141, .458);
-    p.bezierCurveTo(-.108, .451, -.102, .434, -.095, .396);
-    p.lineTo(-.015, .16);
-    p.quadraticCurveTo(.016, .065, -.06, .019);
-  });
-  fill(c, colors.cloth, (p) => {
-    p.moveTo(-.095, .06);
-    p.bezierCurveTo(-.177, .006, -.247, .107, -.276, .208);
-    p.quadraticCurveTo(-.305, .31, -.268, .382);
-    p.bezierCurveTo(-.239, .412, -.221, .368, -.209, .33);
-    p.quadraticCurveTo(-.157, .143, -.095, .06);
-  });
-  stroke(c, colors.leather, .01, (p) => {
-    p.moveTo(-.164, .066);
-    p.quadraticCurveTo(-.247, .079, -.273, .217);
-    p.quadraticCurveTo(-.288, .29, -.274, .326);
-    p.moveTo(-.277, .359);
-    p.quadraticCurveTo(-.255, .406, -.223, .408);
-  });
-  c.restore();
-  fill(c, colors.shadow, (p) => {
-    p.moveTo(-.169, .107);
-    p.bezierCurveTo(-.222, .074, -.205, .004, -.164, -.013);
-    p.quadraticCurveTo(-.099, -.067, -.054, -.129);
-    p.quadraticCurveTo(.046, -.145, .115, -.102);
-    p.quadraticCurveTo(.15, -.06, .112, .01);
-  });
-  fill(c, colors.ink, (p) => {
-    p.moveTo(-.145, -.042);
-    p.bezierCurveTo(-.106, -.087, .045, -.09, .123, -.05);
-    p.bezierCurveTo(.209, -.015, .215, .081, .203, .149);
-    p.bezierCurveTo(.192, .266, .17, .38, .192, .447);
-    p.quadraticCurveTo(.204, .491, .202, .554);
-    p.quadraticCurveTo(.234, .596, .213, .626);
-    p.bezierCurveTo(.142, .672, -.128, .67 + flutter, -.19, .631 + flutter);
-    p.quadraticCurveTo(-.223, .591, -.204, .535);
-    p.bezierCurveTo(-.19, .444, -.17, .364, -.183, .301);
-    p.bezierCurveTo(-.2, .2, -.177, .126, -.177, .082);
-    p.quadraticCurveTo(-.186, .008, -.145, -.042);
-  });
-  fill(c, colors.litCloth, (p) => {
-    p.moveTo(-.104, -.035);
-    p.bezierCurveTo(-.039, -.078, .076, -.071, .139, -.028);
-    p.bezierCurveTo(.191, .009, .187, .094, .166, .148);
-    p.quadraticCurveTo(.125, .173, .11, .246);
-    p.quadraticCurveTo(.065, .171, .092, .066);
-    p.quadraticCurveTo(.031, -.015, -.104, -.035);
-  });
-  fill(c, colors.cloth, (p) => {
-    p.moveTo(.141, .184);
-    p.bezierCurveTo(.086, .299, .059, .342, .09, .42);
-    p.quadraticCurveTo(.134, .473, .138, .544);
-    p.quadraticCurveTo(.179, .559, .19, .52);
-    p.bezierCurveTo(.133, .355, .18, .299, .141, .184);
-  });
-  stroke(c, colors.deep, .032, (p) => {
-    p.moveTo(-.082, .001);
-    p.bezierCurveTo(-.125, .099, -.13, .213, -.095, .286);
-    p.quadraticCurveTo(-.082, .31, -.071, .354);
-  });
-  stroke(c, colors.seam, .009, (p) => {
-    p.moveTo(-.093, .009);
-    p.quadraticCurveTo(-.142, .146, -.101, .264);
-    p.moveTo(.152, .272);
-    p.quadraticCurveTo(.133, .404, .165, .535);
-    p.moveTo(.024, .386);
-    p.quadraticCurveTo(-.013, .429, -.023, .482);
-  });
-  stroke(c, colors.rim, .011, (p) => {
-    p.moveTo(.164, .4);
-    p.lineTo(.169, .422);
-    p.moveTo(.022, .39);
-    p.lineTo(.01, .409);
-  });
-  stroke(c, colors.shadow, .021, (p) => {
-    p.moveTo(-.166, .343);
-    p.quadraticCurveTo(-.125, .384, -.075, .397);
-    p.moveTo(.174, .48);
-    p.quadraticCurveTo(.124, .507, .076, .481);
-    p.moveTo(-.177, .514);
-    p.quadraticCurveTo(-.098, .524, -.044, .55);
-    p.moveTo(-.149, .613 + flutter);
-    p.quadraticCurveTo(.061, .646, .179, .607);
+  stroke(c,ink,.018,p=>{
+    p.moveTo(-.112,-.087);p.quadraticCurveTo(-.039,-.203,.069,-.151);
+    p.quadraticCurveTo(.093,-.135,.071,-.077);
+    p.moveTo(.055,-.039);p.quadraticCurveTo(.111,-.121,.172,-.083);
+    p.lineTo(.181,-.039);
   });
   c.restore();
 }
 
-function drawHelmet(c, colors, head, angle) {
-  c.save();
-  c.translate(...head);
-  c.rotate(angle);
-  fill(c, colors.deep, (p) => {
-    p.moveTo(-.092, -.024);
-    p.quadraticCurveTo(.015, -.11, .169, -.036);
-    p.quadraticCurveTo(.191, .011, .168, .046);
-    p.bezierCurveTo(.163, .072, .157, .118, .113, .137);
-    p.quadraticCurveTo(.037, .165, .011, .114);
-    p.lineTo(-.044, .196);
-    p.quadraticCurveTo(-.098, .197, -.133, .141);
-    p.lineTo(-.095, .034);
-  });
-  fill(c, colors.ink, (p) => {
-    p.moveTo(-.172, .018);
-    p.bezierCurveTo(-.193, -.05, -.172, -.139, -.106, -.174);
-    p.bezierCurveTo(-.036, -.221, .067, -.21, .123, -.174);
-    p.quadraticCurveTo(.167, -.142, .172, -.111);
-    p.quadraticCurveTo(.193, -.096, .206, -.082);
-    p.quadraticCurveTo(.211, -.067, .188, -.063);
-    p.lineTo(.103, -.077);
-    p.quadraticCurveTo(.055, -.064, .046, -.014);
-    p.quadraticCurveTo(.032, .04, -.006, .066);
-    p.bezierCurveTo(-.061, .087, -.149, .077, -.172, .018);
-  });
-  fill(c, colors.litCloth, (p) => {
-    p.moveTo(-.144, -.11);
-    p.bezierCurveTo(-.106, -.206, .041, -.218, .124, -.162);
-    p.quadraticCurveTo(.148, -.146, .153, -.133);
-    p.bezierCurveTo(.04, -.183, -.015, -.161, -.063, -.151);
-    p.quadraticCurveTo(-.116, -.141, -.144, -.11);
-  });
-  stroke(c, colors.leather, .028, (p) => {
-    p.moveTo(-.15, .007);
-    p.quadraticCurveTo(-.089, .017, .005, -.025);
-  });
-  fill(c, colors.deep, (p) => {
-    p.moveTo(-.014, -.061);
-    p.bezierCurveTo(.029, -.101, .122, -.104, .177, -.08);
-    p.quadraticCurveTo(.205, -.067, .198, -.023);
-    p.quadraticCurveTo(.187, .014, .156, .008);
-    p.quadraticCurveTo(.144, -.003, .129, .008);
-    p.bezierCurveTo(.085, .036, .026, .038, -.004, .02);
-    p.quadraticCurveTo(-.029, -.003, -.014, -.061);
-  });
-  fill(c, colors.rim, (p) => {
-    p.moveTo(.001, -.051);
-    p.bezierCurveTo(.052, -.081, .156, -.087, .183, -.055);
-    p.quadraticCurveTo(.19, -.019, .164, -.012);
-    p.quadraticCurveTo(.143, -.029, .12, -.008);
-    p.bezierCurveTo(.09, .01, .028, .023, .008, .011);
-    p.quadraticCurveTo(-.012, -.002, .001, -.051);
-  });
-  stroke(c, colors.visor, .009, (p) => {
-    p.moveTo(.016, -.051);
-    p.quadraticCurveTo(.081, -.079, .147, -.066);
-  });
-  stroke(c, colors.leather, .009, (p) => {
-    p.moveTo(.098, .046);
-    p.quadraticCurveTo(.115, .059, .151, .055);
-    p.moveTo(.088, .074);
-    p.quadraticCurveTo(.115, .088, .141, .081);
-    p.moveTo(-.087, -.123);
-    p.lineTo(-.035, -.143);
+function drawBindings(c,ink,pose) {
+  drawBinding(c,ink,...pose.bindings.back,-1,pose.boardScale);
+  drawBinding(c,ink,...pose.bindings.front,1,pose.boardScale);
+}
+
+function drawBoot(c,ink,x,boardTop,direction,bootScale) {
+  c.save();c.translate(x,boardTop);c.scale(direction*bootScale,1);
+  fill(c,ink,p=>{
+    p.moveTo(-.105,-.222);
+    p.quadraticCurveTo(-.071,-.245,-.009,-.241);
+    p.lineTo(.039,-.233);p.lineTo(.046,-.207);
+    p.lineTo(.065,-.203);p.lineTo(.061,-.172);
+    p.quadraticCurveTo(.070,-.148,.103,-.137);
+    p.lineTo(.133,-.131);p.quadraticCurveTo(.176,-.118,.185,-.074);
+    p.quadraticCurveTo(.200,-.034,.177,-.012);
+    p.lineTo(.153,.004);p.lineTo(.115,.004);p.lineTo(.106,-.004);
+    p.lineTo(-.060,-.004);p.lineTo(-.068,.003);p.lineTo(-.116,-.001);
+    p.quadraticCurveTo(-.135,-.072,-.124,-.128);
+    p.lineTo(-.116,-.189);p.lineTo(-.121,-.207);
   });
   c.restore();
 }
 
-function drawBody(c, colors, pose, boot) {
-  const { head, headAngle,
-    backAnkle, frontAnkle, backHip, frontHip, backKnee, frontKnee,
-    backShoulder, frontShoulder, backWrist, frontWrist, backElbow, frontElbow } = pose;
-  boot('back', backAnkle, -1, false);
-  drawLeg(c, colors, backHip, backKnee, backAnkle, false);
-  boot('front', frontAnkle, 1, true);
-  drawLeg(c, colors, frontHip, frontKnee, frontAnkle, true);
-  drawArm(c, colors, backShoulder, backElbow, backWrist, false);
-  drawJacket(c, colors, pose);
-  drawArm(c, colors, frontShoulder, frontElbow, frontWrist, true);
-  drawHelmet(c, colors, head, headAngle);
+function drawLeg(c,ink,hip,knee,ankle) {
+  garment(c,section(hip,knee),section(knee,ankle),[.105,.137,.108,.093,.087],ink,.029);
 }
 
-export function drawSnowboarder(c, options) {
-  const { ink = '#21191f', pose = makeRiderPose(options) } = options;
-  const { boardGeometry, boardTop, boardScale, bootScale } = pose;
-  const colors = riderColors(ink);
-
-  c.save();
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  drawBoard(c, colors, boardGeometry, boardScale);
-  drawBody(c, colors, pose, (_side, ankle, direction, near) => {
-    drawBoot(c, colors, ankle[0], boardTop, direction, near, boardScale, bootScale);
+function drawMitten(c,ink,wrist,angle) {
+  c.save();c.translate(...wrist);c.rotate(angle);
+  fill(c,ink,p=>{
+    p.moveTo(-.050,-.048);p.lineTo(-.012,-.061);
+    p.quadraticCurveTo(.033,-.064,.073,-.050);
+    p.bezierCurveTo(.103,-.046,.126,-.032,.130,-.012);
+    p.quadraticCurveTo(.138,.016,.116,.030);
+    p.quadraticCurveTo(.087,.045,.057,.027);
+    p.lineTo(.069,.047);p.quadraticCurveTo(.069,.066,.050,.071);
+    p.quadraticCurveTo(.034,.073,.020,.050);
+    p.lineTo(-.007,.030);p.lineTo(-.043,.041);
+    p.lineTo(-.054,.026);p.lineTo(-.063,.027);p.lineTo(-.065,-.022);
   });
   c.restore();
 }
 
-export function drawCrashSnowboarder(c, { motion, ink = '#21191f' }) {
-  const { board, boardGeometry, boardScale, riderPose: pose } = motion;
-  const colors = riderColors(ink);
+function drawArm(c,ink,shoulder,elbow,wrist) {
+  const upper=section(shoulder,elbow),lower=section(elbow,wrist);
+  drawMitten(c,ink,wrist,Math.atan2(wrist[1]-elbow[1],wrist[0]-elbow[0]));
+  garment(c,upper,lower,[.073,.098,.074,.066,.053],ink,.018);
+  fill(c,ink,p=>{
+    p.moveTo(...lower(.87,-.054));p.lineTo(...lower(.94,-.069));
+    p.lineTo(...lower(1.03,-.061));p.lineTo(...lower(1.04,-.046));
+    p.lineTo(...lower(.98,-.039));
+  });
+}
 
-  c.save();
-  c.lineCap = 'round';
-  c.lineJoin = 'round';
-  c.save();
-  c.translate(board.x, board.y);
-  c.rotate(board.angle);
-  drawBoard(c, colors, boardGeometry, boardScale);
+function drawJacket(c,ink,pose) {
+  const {shoulder,hip,flutter,jacketScale,packScale}=pose;
+  c.save();c.translate(...shoulder);
+  c.rotate(Math.atan2(shoulder[0]-hip[0],hip[1]-shoulder[1]));
+  c.scale(jacketScale,Math.hypot(hip[0]-shoulder[0],hip[1]-shoulder[1])/.59);
+  c.save();c.scale(packScale,1);
+  // Open equipment loops read against the background without painted highlights.
+  stroke(c,ink,.020,p=>{
+    p.moveTo(-.224,.088);p.bezierCurveTo(-.249,-.024,-.138,-.037,-.123,.065);
+    p.moveTo(-.290,.213);p.quadraticCurveTo(-.337,.225,-.310,.276);
+  });
+  fill(c,ink,p=>{
+    p.moveTo(-.092,.027);
+    p.bezierCurveTo(-.146,-.004,-.218,.019,-.251,.086);
+    p.lineTo(-.270,.103);p.lineTo(-.266,.126);
+    p.bezierCurveTo(-.305,.185,-.311,.278,-.296,.343);
+    p.lineTo(-.304,.363);p.lineTo(-.286,.383);
+    p.quadraticCurveTo(-.260,.441,-.190,.452);
+    p.lineTo(-.155,.446);p.quadraticCurveTo(-.116,.428,-.106,.384);
+    p.lineTo(-.020,.155);p.quadraticCurveTo(.003,.072,-.092,.027);
+  });
+  fill(c,ink,p=>{
+    p.moveTo(-.181,.095);
+    p.quadraticCurveTo(-.226,.055,-.205,.009);
+    p.lineTo(-.174,-.007);p.lineTo(-.155,-.043);
+    p.quadraticCurveTo(-.107,-.060,-.073,-.107);
+    p.quadraticCurveTo(-.052,-.132,-.020,-.120);
+    p.lineTo(.039,-.086);p.lineTo(.082,-.089);
+    p.lineTo(.123,-.051);p.lineTo(.117,.040);
+  });
+  fill(c,ink,p=>{
+    p.moveTo(-.143,-.036);
+    p.bezierCurveTo(-.088,-.073,.056,-.079,.123,-.046);
+    p.quadraticCurveTo(.193,-.018,.201,.059);
+    p.lineTo(.211,.091);p.lineTo(.197,.114);
+    p.bezierCurveTo(.194,.225,.163,.318,.181,.393);
+    p.lineTo(.199,.423);p.lineTo(.183,.438);
+    p.quadraticCurveTo(.198,.492,.194,.543);
+    p.lineTo(.214,.575);p.lineTo(.204,.593);p.lineTo(.218,.622);
+    p.quadraticCurveTo(.144,.652,.082,.647);
+    p.lineTo(.063,.631);p.lineTo(.042,.652);
+    p.lineTo(-.042,.651+flutter);
+    p.lineTo(-.062,.639+flutter);p.lineTo(-.079,.654+flutter);
+    p.quadraticCurveTo(-.155,.663+flutter,-.198,.634+flutter);
+    p.lineTo(-.191,.603);p.lineTo(-.211,.584);
+    p.quadraticCurveTo(-.210,.550,-.198,.514);
+    p.lineTo(-.208,.492);p.lineTo(-.187,.469);
+    p.bezierCurveTo(-.174,.402,-.172,.344,-.185,.287);
+    p.lineTo(-.197,.267);p.lineTo(-.185,.248);
+    p.quadraticCurveTo(-.186,.163,-.176,.086);
+    p.quadraticCurveTo(-.183,.008,-.143,-.036);
+  });
+  c.restore();c.restore();
+}
+
+function drawHelmet(c,ink,head,angle) {
+  c.save();c.translate(...head);c.rotate(angle);
+  // The balaclava, nose and chin give the head a readable profile at 62 px/m.
+  fill(c,ink,p=>{
+    p.moveTo(-.104,-.021);p.quadraticCurveTo(-.025,-.090,.104,-.052);
+    p.lineTo(.160,-.033);p.lineTo(.177,.008);
+    p.lineTo(.164,.028);p.lineTo(.178,.049);p.lineTo(.166,.062);
+    p.lineTo(.154,.064);p.lineTo(.154,.081);p.lineTo(.143,.087);
+    p.quadraticCurveTo(.139,.124,.103,.136);
+    p.lineTo(.068,.128);p.lineTo(.043,.166);p.lineTo(.038,.193);
+    p.quadraticCurveTo(-.026,.210,-.088,.165);
+    p.lineTo(-.080,.113);p.lineTo(-.125,.073);
+  });
+  fill(c,ink,p=>{
+    p.moveTo(-.168,.025);p.lineTo(-.183,.006);p.lineTo(-.178,-.030);
+    p.bezierCurveTo(-.188,-.104,-.145,-.169,-.080,-.188);
+    p.bezierCurveTo(-.004,-.219,.082,-.193,.130,-.156);
+    p.quadraticCurveTo(.161,-.134,.164,-.103);
+    p.lineTo(.212,-.083);p.quadraticCurveTo(.224,-.073,.211,-.062);
+    p.lineTo(.159,-.068);p.lineTo(.133,-.058);
+    p.lineTo(.063,-.060);p.quadraticCurveTo(.040,-.035,.032,-.004);
+    p.lineTo(.019,.019);p.lineTo(.010,.065);
+    p.quadraticCurveTo(-.025,.092,-.066,.069);
+    p.lineTo(-.085,.053);p.lineTo(-.139,.049);p.lineTo(-.143,.035);
+  });
+  fill(c,ink,p=>{
+    p.moveTo(-.021,-.052);
+    p.quadraticCurveTo(.054,-.091,.149,-.073);
+    p.lineTo(.187,-.059);p.quadraticCurveTo(.209,-.044,.201,-.016);
+    p.lineTo(.187,.006);p.lineTo(.158,.002);p.lineTo(.141,-.006);
+    p.quadraticCurveTo(.091,.030,.026,.022);
+    p.lineTo(-.002,.008);
+  });
   c.restore();
-  drawBody(c, colors, pose, (side, ankle, direction, near) => {
-    c.save();
-    c.translate(...ankle);
-    c.rotate(pose[`${side}BootAngle`]);
-    drawBoot(c, colors, 0, pose[`${side}BootDepth`], direction, near, boardScale, pose.bootScale);
-    c.restore();
+}
+
+function drawBody(c,ink,pose,boot) {
+  const {head,headAngle,backAnkle,frontAnkle,backHip,frontHip,backKnee,frontKnee,
+    backShoulder,frontShoulder,backWrist,frontWrist,backElbow,frontElbow}=pose;
+  boot('back',backAnkle,-1);drawLeg(c,ink,backHip,backKnee,backAnkle);
+  boot('front',frontAnkle,1);drawLeg(c,ink,frontHip,frontKnee,frontAnkle);
+  drawArm(c,ink,backShoulder,backElbow,backWrist);
+  drawJacket(c,ink,pose);
+  drawArm(c,ink,frontShoulder,frontElbow,frontWrist);
+  drawHelmet(c,ink,head,headAngle);
+}
+
+export function drawSnowboarder(c,options) {
+  const {ink='#21191f',pose=makeRiderPose(options)}=options;
+  const {boardGeometry,boardTop,boardScale,bootScale}=pose;
+  c.save();c.lineCap='round';c.lineJoin='round';
+  drawBoard(c,ink,boardGeometry,boardScale);
+  drawBindings(c,ink,pose);
+  drawBody(c,ink,pose,(_side,ankle,direction)=>drawBoot(c,ink,ankle[0],boardTop,direction,bootScale));
+  c.restore();
+}
+
+export function drawCrashSnowboarder(c,{motion,ink='#21191f'}) {
+  const {board,boardGeometry,boardScale,riderPose:pose}=motion;
+  c.save();c.lineCap='round';c.lineJoin='round';
+  c.save();c.translate(board.x,board.y);c.rotate(board.angle);
+  drawBoard(c,ink,boardGeometry,boardScale);drawBindings(c,ink,pose);c.restore();
+  drawBody(c,ink,pose,(side,ankle,direction)=>{
+    c.save();c.translate(...ankle);c.rotate(pose[`${side}BootAngle`]);
+    drawBoot(c,ink,0,pose[`${side}BootDepth`],direction,pose.bootScale);c.restore();
   });
   c.restore();
 }

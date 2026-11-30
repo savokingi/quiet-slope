@@ -137,7 +137,7 @@ test('a raised obstacle can make body contact while the rider is still above the
   assert.ok(impact && impact.y < 0);
 });
 
-test('crash renderer draws a mono-ink board and boots at their independent positions', () => {
+test('crash renderer keeps bindings on the mono-ink board and boots at their independent positions', () => {
   const motion = makeCrash();
   stepCrashMotion(motion, .1, course);
   const origins = [], colors = new Set();
@@ -148,7 +148,9 @@ test('crash renderer draws a mono-ink board and boots at their independent posit
     'bezierCurveTo', 'quadraticCurveTo', 'roundRect']) ctx[method] = () => {};
   const ink = '#3b2b36';
   drawCrashSnowboarder(ctx, { motion, ink });
-  assert.deepEqual(origins.slice(0, 3), [[motion.board.x, motion.board.y], motion.riderPose.backAnkle, [0, motion.riderPose.backBootDepth]]);
+  assert.deepEqual(origins.slice(0, 5), [[motion.board.x, motion.board.y],
+    motion.riderPose.bindings.back,motion.riderPose.bindings.front,
+    motion.riderPose.backAnkle,[0,motion.riderPose.backBootDepth]]);
   assert.ok(origins.some(([x, y]) => x === motion.riderPose.frontAnkle[0] && y === motion.riderPose.frontAnkle[1]));
   assert.deepEqual([...colors], [ink]);
 });
