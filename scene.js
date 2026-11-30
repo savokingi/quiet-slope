@@ -7,6 +7,9 @@ const sceneMix = (a, b, t) => a + (b - a) * t;
 const sceneClamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const sceneEase = (rate, dt) => 1 - Math.exp(-rate * dt);
 const sceneRandom = (seed) => { const v = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+const FOREST_TILE_SIZE=1024;
+const FOREST_TILE_PADDING=2;
+const FOREST_RASTER_PIXEL_BUDGET=6*1024*1024;
 const SCENE_PALETTES = {
   day: {
     sky: ['#71c5d9', '#b7e5e7', '#e4f1e4'],
@@ -203,17 +206,20 @@ export class SnowScene {
     path.closePath();
   }
 
-  forestPath(tile, id, route) {
-    const key = `${route}:${id}:${tile}`; if (this.paths.has(key)) return this.paths.get(key);
-    const path = new this.Path(), start = tile * 1024;
+  forestPath(tile, id, route, span=1) {
+    const key = `${route}:${id}:${tile}:${span}`;
+    if (this.paths.has(key)) {const path=this.paths.get(key);this.paths.delete(key);this.paths.set(key,path);return path;}
+    const path = new this.Path(), start = tile * FOREST_TILE_SIZE, width=span*FOREST_TILE_SIZE;
     const config = [
       {space:5,min:6,max:23}, {space:10,min:18,max:65}, {space:25,min:55,max:160},
       {space:85,min:130,max:390}, {space:290,min:1800,max:2600},
     ][id];
     path.moveTo(-3, 850);
-    for (let x = -3; x <= 1029; x += 5) path.lineTo(x, this.ridge(start + x, id, route));
-    path.lineTo(1029, 850); path.closePath();
-    const first = Math.floor((start - 220) / config.space), last = Math.ceil((start + 1244) / config.space);
+    // Both neighbours interpolate the same world samples at a tile boundary.
+    const ridgeFirst=Math.floor((start-3)/5)*5,ridgeLast=Math.ceil((start+width+5)/5)*5;
+    for (let x = ridgeFirst; x <= ridgeLast; x += 5) path.lineTo(x-start, this.ridge(x, id, route));
+    path.lineTo(width+5, 850); path.closePath();
+    const first = Math.floor((start - 220) / config.space), last = Math.ceil((start + width + 220) / config.space);
     for (let i = first; i <= last; i++) {
       const seed = i * 17 + id * 197;
       if (id === 4 && sceneRandom(seed) < .32) continue;
@@ -238,33 +244,63 @@ export class SnowScene {
   drawWoodland(palette, route) {
     const c = this.ctx, w = this.width, h = this.height, vertical = h / 720;
     const base = [.49,.59,.73,.94,1.13], speed = [.025,.075,.18,.37,.7];
+    const visible=new Set();
     for (let id = 0; id < 5; id++) {
-      const offset = this.x * this.scale * speed[id], first = Math.floor(offset / 1024), last = Math.floor((offset + w) / 1024);
+      const offset = this.x * this.scale * speed[id], first = Math.floor(offset / FOREST_TILE_SIZE), last = Math.floor((offset + w) / FOREST_TILE_SIZE);
       const elevation = this.elevation * this.scale * speed[id] * .8;
+      const baseline=h*base[id]-elevation;
       c.fillStyle = palette.forest[id];
-      for (let tile = first; tile <= last; tile++) {
+      if(id===4){
+        // A few tall trunks are cheaper as one path, with no bitmap top to clip.
+        c.save();c.translate(first*FOREST_TILE_SIZE-offset,baseline);c.scale(1,vertical);
+        c.fill(this.forestPath(first,id,route,last-first+1));c.restore();
+      }else for (let tile = first; tile <= last; tile++) {
+        visible.add(`${route}:${id}:${tile}`);
         const raster=this.forestRaster(tile,id,route,palette.forest[id]);
-        c.drawImage(raster.canvas,tile*1024-offset-2,h*base[id]-elevation-raster.top*vertical,1028,raster.height*vertical);
+        c.drawImage(raster.canvas,FOREST_TILE_PADDING,0,FOREST_TILE_SIZE,raster.height,
+          tile*FOREST_TILE_SIZE-offset,baseline-raster.top*vertical,FOREST_TILE_SIZE,raster.height*vertical);
       }
+      // The ridge is opaque here. Continue it below the cached image instead
+      // of exposing its horizontal bottom edge when the camera changes height.
+      const solidFrom=Math.max(0,baseline+148*vertical);
+      if(solidFrom<h)c.fillRect(0,solidFrom,w,h-solidFrom+1);
       if (id < 4) {
         const haze = c.createLinearGradient(0, h * .3, 0, h * .95);
         haze.addColorStop(0, sceneRgba(palette.mist, 0)); haze.addColorStop(.6, sceneRgba(palette.mist, .045 + id * .008)); haze.addColorStop(1, sceneRgba(palette.mist, .09));
         c.fillStyle = haze; c.fillRect(0, 0, w, h);
       }
     }
+    this.trimForestRasters(visible);
     this.drawLight(palette, .22);
   }
 
   forestRaster(tile,id,route,color){
     const key=`${route}:${id}:${tile}`;let value=this.rasters.get(key);
     if(!value){
-      const top=[170,240,350,540,1100][id],bottom=150,height=top+bottom;
-      const mask=this.makeCanvas(1028,height),mc=mask.getContext('2d');mc.translate(2,top);mc.fillStyle='#000';mc.fill(this.forestPath(tile,id,route));
-      value={mask,canvas:this.makeCanvas(1028,height),top,height,color:null};this.rasters.set(key,value);
-      if(this.rasters.size>18)this.rasters.delete(this.rasters.keys().next().value);
+      const top=[170,240,350,540][id],height=top+150;
+      const canvas=this.makeCanvas(FOREST_TILE_SIZE+2*FOREST_TILE_PADDING,height),tc=canvas.getContext('2d');
+      tc.save();tc.translate(FOREST_TILE_PADDING,top);tc.fillStyle=color;tc.fill(this.forestPath(tile,id,route));tc.restore();
+      value={canvas,top,height,color};
+    }else if(value.color!==color){
+      // The tinted image already contains its own alpha mask. Recolor in place
+      // without a second large canvas or an image copy on every light change.
+      const tc=value.canvas.getContext('2d');
+      tc.globalCompositeOperation='source-in';tc.fillStyle=color;tc.fillRect(0,0,value.canvas.width,value.height);
+      tc.globalCompositeOperation='source-over';value.color=color;
     }
-    if(value.color!==color){const tc=value.canvas.getContext('2d');tc.clearRect(0,0,1028,value.height);tc.globalCompositeOperation='source-over';tc.drawImage(value.mask,0,0);tc.globalCompositeOperation='source-in';tc.fillStyle=color;tc.fillRect(0,0,1028,value.height);tc.globalCompositeOperation='source-over';value.color=color;}
+    this.rasters.delete(key);this.rasters.set(key,value);
     return value;
+  }
+
+  trimForestRasters(visible) {
+    let pixels=0;for(const value of this.rasters.values())pixels+=value.canvas.width*value.canvas.height;
+    for(const [key,value] of this.rasters){
+      if(pixels<=FOREST_RASTER_PIXEL_BUDGET&&this.rasters.size<=18)break;
+      if(visible.has(key))continue;
+      pixels-=value.canvas.width*value.canvas.height;this.rasters.delete(key);
+      // Release the backing store promptly on memory-limited phones.
+      value.canvas.width=1;value.canvas.height=1;
+    }
   }
 
   drawLight(palette, strength) {
