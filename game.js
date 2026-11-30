@@ -15,6 +15,7 @@ const $ = id => document.getElementById(id);
 const scene = $('game'), canvas = $('landscape'), ctx = canvas.getContext('2d', {alpha:false});
 const physics = new SnowPhysics({seed:214}), input = new BoardInput(), audio = new SnowAudio();
 const storage=platform.storage;
+scene.addEventListener('contextmenu',event=>event.preventDefault());
 const mix = (a,b,t) => a+(b-a)*t;
 const decay = (speed,dt) => 1-Math.exp(-speed*dt);
 const reduceMotion = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -231,7 +232,7 @@ for(const button of document.querySelectorAll('[data-action]')){
   });
   for(const name of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(name,event=>input.release(`pointer:${event.pointerId}`));
   button.addEventListener('contextmenu',event=>event.preventDefault());
-    button.addEventListener('keydown',event=>{if(state==='playing'&&!adBusy&&!platform.blocked&&!event.repeat&&['Enter','Space'].includes(event.code)){event.preventDefault();input.press(`button:${button.id}`,button.dataset.action);}});
+  button.addEventListener('keydown',event=>{if(state==='playing'&&!adBusy&&!platform.blocked&&!event.repeat&&['Enter','Space'].includes(event.code)){event.preventDefault();input.press(`button:${button.id}`,button.dataset.action);}});
   button.addEventListener('keyup',event=>{if(['Enter','Space'].includes(event.code))input.release(`button:${button.id}`);});
   button.addEventListener('blur',()=>input.release(`button:${button.id}`));
 }
