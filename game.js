@@ -16,6 +16,7 @@ let route=trails[0],frameCount=0,fpsSince=0;
 let width=1280,height=720,dpr=1;
 let state='menu',lastTime=0,clock=0,hudClock=0,sky='sunset',skyCurrent=1,skyWanted=1;
 let noticeUntil=0,trickUntil=0;
+let crashRevealAt=0,lastCrashSound=-1;
 let helpResumes=false,soundOn=false,firstJump=false,firstLanding=false,firstManual=false,firstTakeoff=false,deferredInstall=null,nextChallenge=null;
 let installResumes=false;
 const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -92,7 +93,7 @@ $('help-dialog').addEventListener('close',()=>{if(helpResumes)resumeRide();helpR
 const keyActions={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyS:'brake',ArrowDown:'brake',Space:'jump',KeyG:'grind'};
 for(const button of document.querySelectorAll('[data-action]')){
   button.addEventListener('pointerdown',event=>{
-    if(state!=='playing')return;event.preventDefault();button.setPointerCapture(event.pointerId);
+    if(state!=='playing'||physics.p.falling)return;event.preventDefault();button.setPointerCapture(event.pointerId);
     input.press(`pointer:${event.pointerId}`,button.dataset.action);
   });
   for(const name of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(name,event=>input.release(`pointer:${event.pointerId}`));
@@ -109,7 +110,7 @@ window.addEventListener('keydown',event=>{
   if(!event.repeat&&event.code==='KeyR'&&state!=='menu'){startRide();return;}
   if(!event.repeat&&event.code==='KeyM'){toggleSound();return;}
   if(!event.repeat&&['Enter','Space'].includes(event.code)&&['menu','crashed'].includes(state)){startRide();return;}
-  if(state==='playing'&&!event.repeat&&keyActions[event.code])input.press(`key:${event.code}`,keyActions[event.code]);
+  if(state==='playing'&&!physics.p.falling&&!event.repeat&&keyActions[event.code])input.press(`key:${event.code}`,keyActions[event.code]);
 });
 window.addEventListener('keyup',event=>input.release(`key:${event.code}`));
 window.addEventListener('blur',()=>{releaseInput();pauseRide();});
@@ -159,22 +160,32 @@ function handleEvents(){
     if(event.type==='platform-land')notify('На бревне. «Гринд» — разворот поперёк, «Олли» — прыжок.',3);
     if(event.type==='land'){audio.land();if(firstJump&&!firstLanding){firstLanding=true;notify('Приземление! Следи за следующим препятствием.',3);}}
     if(event.type==='trick')showTrick(event);
+    if(event.type==='edge-catch'){
+      releaseInput();$('controls').hidden=true;$('air-time').hidden=true;$('trick').classList.remove('show');
+      notify('Передний кант! Доску поймало в снегу.',1.4);
+    }
+    if((event.type==='body-impact'||event.type==='board-impact')&&soundOn&&event.impact>2&&clock-lastCrashSound>.18){audio.crash(event.impact);lastCrashSound=clock;}
     if(event.type==='crash'){
       const best=saveRecord();$('record-label').textContent=best?'НОВЫЙ РЕКОРД':'ЕЩЁ ОДИН СПУСК';
       $('result-distance').textContent=Math.floor(physics.distance);$('result-score').textContent=physics.score;
       const bodyNames={head:'Голова',torso:'Корпус',hood:'Плечо',backpack:'Спина',leg:'Нога',knee:'Колено',arm:'Рука',elbow:'Локоть',hand:'Кисть'};
-      $('crash-reason').textContent=`${event.obstacle?`Удар о препятствие «${event.obstacle}»`:'Касание снега'}: ${(bodyNames[event.bodyPart]||'тело райдера').toLowerCase()}.`;
-      setState('crashed');$('restart').focus();$('announcer').textContent='Падение. Можно начать снова.';
+      $('crash-reason').textContent=event.cause==='edge-catch'?'Передний кант зацепился за снег — райдера выбросило вперёд.'
+        :`${event.obstacle?`Удар о препятствие «${event.obstacle}»`:'Касание снега'}: ${(bodyNames[event.bodyPart]||'тело райдера').toLowerCase()}.`;
+      if(soundOn&&clock-lastCrashSound>.18){audio.crash(event.impact);lastCrashSound=clock;}
+      setState('crashed');crashRevealAt=clock+1.2;$('crash-screen').hidden=true;
+      $('surface-state').textContent='Падение';
+      if(event.cause==='edge-catch')notify('Зацеп переднего канта',1.2);
+      $('announcer').textContent='Падение. Можно начать снова.';
     }
   }
 }
 function updateHud(){
   const motion=physics.massMotion();
   $('distance').textContent=Math.floor(physics.distance).toLocaleString('ru-RU');$('score').textContent=physics.score.toLocaleString('ru-RU');$('speed').textContent=`${Math.round(Math.hypot(motion.vx,motion.vy)*3.6)} км/ч`;
-  $('air-time').hidden=physics.p.grounded||physics.p.onObstacle||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
+  $('air-time').hidden=physics.p.grounded||physics.p.onObstacle||physics.p.falling||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
   $('section-name').textContent=`${physics.terrain(physics.p.x+4).label} · ${physics.p.snow.label}`;
-  $('surface-state').textContent=physics.p.noseSink>.07?'Нос зарывается · разгрузи ←':physics.p.edgeSlip>.2?'Срыв канта · отпусти тормоз':physics.p.springLoad>.45?'Опора загружена · отпускай олли':'';
-  nextChallenge=physics.hazardsEnabled?physics.obstacles.ahead(physics.p.x-.9,22):null;
+  $('surface-state').textContent=physics.p.crashed?'Падение':physics.p.falling?'Срыв с доски':physics.p.noseSink>.07?'Нос зарывается · разгрузи ←':physics.p.edgeSlip>.2?'Срыв канта · отпусти тормоз':physics.p.springLoad>.45?'Опора загружена · отпускай олли':'';
+  nextChallenge=physics.hazardsEnabled&&!physics.p.falling?physics.obstacles.ahead(physics.p.x-.9,22):null;
   $('challenge').hidden=!nextChallenge;
   if(nextChallenge){
     const distance=Math.max(0,nextChallenge.left-physics.p.x);
@@ -206,6 +217,7 @@ function frame(now){
   let control={lean:0,brake:false,jump:false};
   if(state==='playing'){
     control=input.snapshot();physics.update(dt,control);handleEvents();
+    if(physics.p.falling)$('controls').hidden=true;
     if(state==='playing'&&!firstManual&&physics.p.balancePivot===-1){firstManual=true;notify('Не держи ← постоянно. Лови баланс короткими нажатиями →.',4);}
     $('charge-fill').style.transform=`scaleX(${physics.jumpCharge})`;
     const grabMode=!physics.p.grounded&&!physics.p.onObstacle&&!control.grind&&physics.airTime>.1;
@@ -216,8 +228,11 @@ function frame(now){
     for(const button of document.querySelectorAll('[data-action]')){const active=input.active(button.dataset.action);button.classList.toggle('pressed',active);button.setAttribute('aria-pressed',String(active));}
     for(const trail of trails)if(physics.distance>=trail.unlock&&record.distance<trail.unlock){saveRecord();notify(`Открыт маршрут «${trail.name}»`,4);}
     audio.update(physics.massMotion().vx,physics.p.grounded||physics.p.onObstacle,control.brake,physics.p.grinding);hudClock+=dt;if(hudClock>.1){updateHud();hudClock=0;}
-    if(clock>noticeUntil)$('message').hidden=true;
+  }else if(state==='crashed'){
+    physics.updateCrash(dt);handleEvents();
+    if(clock>=crashRevealAt&&$('crash-screen').hidden){$('crash-screen').hidden=false;$('restart').focus();}
   }
+  if(clock>noticeUntil)$('message').hidden=true;
   if(clock>trickUntil)$('trick').classList.remove('show');
   const shot=renderer.draw({physics,state,dt:state==='paused'?0:dt,clock,skyValue:getSkyValue(dt),control,route:route.id});
   scene.dataset.riderHeight=String(shot.riderHeight);scene.dataset.parallax=shot.offsets.join(',');

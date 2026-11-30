@@ -1,6 +1,6 @@
 import { drawSnowSurface } from './snow-renderer.js';
 import { BOARD_GEOMETRY } from './physics.js';
-import { drawSnowboarder } from './rider.js';
+import { drawSnowboarder, drawCrashSnowboarder } from './rider.js';
 import { drawCourseObstacles } from './obstacles.js';
 
 const sceneMix = (a, b, t) => a + (b - a) * t;
@@ -44,6 +44,7 @@ export class SnowScene {
     this.poseLean = 0; this.poseCrouch = .22; this.landing = 0;
     this.particles.length = 0; this.traces.length = 0;
     this._traceBreak=true;
+    this.shake=0;this.crashFlash=0;
   }
 
   resize(width, height, dpr = 1) {
@@ -74,21 +75,33 @@ export class SnowScene {
     if (event.type === 'jump') this.burst(physics.p, 12*fluff, .6,physics);
     if (event.type === 'grind-start') this.burst(physics.p,5,.35,physics);
     if (event.type === 'land') { this.burst(physics.p, 22*fluff, 1,physics); this.landing = .65; this._traceBreak=true; }
-    if (event.type === 'crash') this.burst(physics.p, 32*fluff, 1.2,physics);
+    if (event.type === 'crash'&&event.cause!=='edge-catch') this.burst(physics.p, 32*fluff, 1.2,physics);
+    if(event.type==='edge-catch'){
+      this.burstAt(event.x,event.y,24*fluff,.8,physics.crashMotion?.board.vx||0);
+      if(!this.reducedMotion)this.shake=Math.max(this.shake,3);
+    }
+    if(event.type==='body-impact'||event.type==='board-impact'){
+      const power=sceneClamp(event.impact/6,.3,1.4);
+      this.burstAt(event.x,event.y,event.type==='body-impact'?16*power:5*power,power,0);
+      if(!this.reducedMotion&&event.type==='body-impact'){
+        this.shake=Math.max(this.shake,Math.min(7,event.impact*.85));this.crashFlash=Math.max(this.crashFlash,.10);
+      }
+    }
   }
 
   camera(dt, physics, state) {
     const p = physics.p, w = this.width, h = this.height, s = this.scale;
-    const mass=physics.massMotion();
+    const fall=physics.crashMotion;
+    const mass=fall?{...fall.focus,vx:0,vy:0}:physics.massMotion();
     const focusX = mass.x;
     const lookAhead=sceneClamp((Number(mass.vx)||7)*.65,3,8);
     const surface = physics.terrain(focusX), ahead = physics.terrain(focusX + lookAhead);
-    const airborneLift = p.grounded||p.onObstacle ? 0 : Math.max(-h*.13/s,Math.min(0,mass.y+.95-surface.y)*.3);
+    const airborneLift = !fall&&(p.grounded||p.onObstacle) ? 0 : Math.max(-h*.13/s,Math.min(0,mass.y+.95-surface.y)*.3);
     const focusY = surface.y + airborneLift + sceneClamp(ahead.y - surface.y, -1.5, 2) * .4;
-    const anchor = state === 'menu' ? .53 : .30;
+    const anchor = state === 'menu' ? .53 : fall ? .48 : .30;
     const screenGround = state === 'menu' ? .78 : w < h ? .69 : .73;
-    const airborne=!p.grounded&&!p.onObstacle;
-    const bounds=airborne?physics.riderBounds():null;
+    const airborne=Boolean(fall)||!p.grounded&&!p.onObstacle;
+    const bounds=fall?fall.bounds:airborne?physics.riderBounds():null;
     const targetX = focusX - w * anchor / s;
     const targetY = Math.min(focusY - h * screenGround / s,bounds?bounds.top-h*.13/s:Infinity);
     if (!this.ready) { this.x = targetX; this.y = targetY; this.ready = true; }
@@ -103,11 +116,17 @@ export class SnowScene {
   draw({ physics, state, dt, clock, skyValue = 1, control = {}, route = 'forest' }) {
     const c = this.ctx, p = physics.p, running = state === 'playing';
     this.camera(dt, physics, state);
+    const cameraX=this.x,cameraY=this.y;
+    if(!this.reducedMotion&&this.shake>.05){
+      this.x+=Math.sin(clock*91)*this.shake/this.scale;
+      this.y+=Math.cos(clock*73)*this.shake*.6/this.scale;
+    }
+    this.shake*=Math.exp(-10*dt);this.crashFlash*=Math.exp(-15*dt);
     this.poseLean = sceneMix(this.poseLean, running ? control.lean || 0 : 0, sceneEase(8, dt));
     const crouch = .22 + .72 * Math.max(p.crouch || 0, this.landing);
     this.poseCrouch = sceneMix(this.poseCrouch, crouch, sceneEase(12, dt)); this.landing *= Math.exp(-8 * dt);
-    this.updateParticles(dt, running);
-    if (running && p.grounded) {
+    this.updateParticles(dt, running||state==='crashed');
+    if (running && p.grounded&&!physics.crashMotion) {
       const spray=p.sprayIntensity||0;
       if (sceneRandom(Math.floor(clock * 1000)) < dt*(12+spray*65)) this.burst(p,1+Math.floor(spray*3),.3+spray*.8,physics);
       const last = this.traces.at(-1);
@@ -128,6 +147,8 @@ export class SnowScene {
     this.drawRider(palette, physics, clock);
     this.coverBuriedNose(snowCover,physics);
     this.drawWeather(palette, clock, physics.time, state);
+    if(!this.reducedMotion&&this.crashFlash>.001){c.fillStyle=`rgba(250,245,226,${this.crashFlash})`;c.fillRect(0,0,this.width,this.height);}
+    this.x=cameraX;this.y=cameraY;
     return { riderHeight: Math.round((2.085 - .4 * this.poseCrouch) * this.scale), ink: palette.ink, night: palette.night, offsets: [.025,.075,.18,.37,.7].map(speed => (this.x * this.scale * speed).toFixed(1)) };
   }
 
@@ -317,6 +338,13 @@ export class SnowScene {
 
   drawRider(palette, physics, clock) {
     const c=this.ctx,p=physics.p;
+    if(physics.crashMotion){
+      c.save();c.beginPath();c.moveTo(0,-10);c.lineTo(this.width,-10);
+      for(let x=this.width/this.scale+this.x;x>=this.x-.2;x-=.14)c.lineTo(this.sx(x),this.sy(physics.terrain(x).y));
+      c.closePath();c.clip();
+      c.translate(-this.x*this.scale,-this.y*this.scale);c.scale(this.scale,this.scale);
+      drawCrashSnowboarder(c,{motion:physics.crashMotion,ink:palette.rider});c.restore();return;
+    }
     c.save();c.translate(this.sx(p.x),this.sy(p.y));c.rotate(p.angle);c.scale(this.scale,this.scale);
     drawSnowboarder(c,{pose:p.riderPose,crouch:this.poseCrouch,lean:this.poseLean,air:!p.grounded,speed:p.vx,clock,
       charge:physics.jumpCharge,grab:p.grab,impact:this.landing,ink:palette.rider,light:palette.light,boardGeometry:BOARD_GEOMETRY});
@@ -325,7 +353,7 @@ export class SnowScene {
 
   captureNoseSnow(physics) {
     const p=physics.p;
-    if(!p.grounded||p.noseSink<.008||Math.cos(p.angle)<.3)return null;
+    if(physics.crashMotion||!p.grounded||p.noseSink<.008||Math.cos(p.angle)<.3)return null;
     const from=p.x+.10,to=p.x+BOARD_GEOMETRY.halfLength*Math.cos(p.angle)+.18;
     const left=Math.max(0,Math.floor(this.sx(from))),right=Math.min(this.width,Math.ceil(this.sx(to)));
     const top=Math.max(0,Math.floor(Math.min(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))-3));
@@ -361,6 +389,12 @@ export class SnowScene {
     const y=player.grinding?player.y+.035:physics.terrain(x).y;
     for (let i = 0; i < count; i++) this.particles.push({x:x+(Math.random()-.5)*.35,y:y-.02,vx:player.vx*.13-(.5+Math.random()*2)*power,vy:-(.3+Math.random()*2.5)*power,life:.3+Math.random()*.5,r:.014+Math.random()*.034});
     if (this.particles.length > 180) this.particles.splice(0, this.particles.length - 180);
+  }
+  burstAt(x,y,count,power,vx=0) {
+    for(let i=0;i<count;i++)this.particles.push({x:x+(Math.random()-.5)*.4,y:y-.025,
+      vx:vx*.15+(Math.random()-.65)*4*power,vy:-(.8+Math.random()*3.3)*power,
+      life:.35+Math.random()*.65,r:.015+Math.random()*.047});
+    if(this.particles.length>180)this.particles.splice(0,this.particles.length-180);
   }
   updateParticles(dt, active) { for (const p of this.particles) if (active) { p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=7*dt;p.life-=dt; } this.particles = this.particles.filter(p=>p.life>0); }
   drawSnow(palette) { const c=this.ctx;c.fillStyle=palette.night>.5?'#c9e0f5':'#f6fcff';for(const p of this.particles){c.globalAlpha=Math.min(.65,p.life);c.beginPath();c.arc(this.sx(p.x),this.sy(p.y),p.r*this.scale,0,Math.PI*2);c.fill();}c.globalAlpha=1; }

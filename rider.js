@@ -365,24 +365,53 @@ function drawHelmet(c, colors, head, angle) {
   c.restore();
 }
 
-export function drawSnowboarder(c, options) {
-  const { ink = '#21191f', pose = makeRiderPose(options) } = options;
-  const { boardGeometry, boardTop, boardScale, bootScale, head, headAngle,
+function drawBody(c, colors, pose, boot) {
+  const { head, headAngle,
     backAnkle, frontAnkle, backHip, frontHip, backKnee, frontKnee,
     backShoulder, frontShoulder, backWrist, frontWrist, backElbow, frontElbow } = pose;
+  boot('back', backAnkle, -1, false);
+  drawLeg(c, colors, backHip, backKnee, backAnkle, false);
+  boot('front', frontAnkle, 1, true);
+  drawLeg(c, colors, frontHip, frontKnee, frontAnkle, true);
+  drawArm(c, colors, backShoulder, backElbow, backWrist, false);
+  drawJacket(c, colors, pose);
+  drawArm(c, colors, frontShoulder, frontElbow, frontWrist, true);
+  drawHelmet(c, colors, head, headAngle);
+}
+
+export function drawSnowboarder(c, options) {
+  const { ink = '#21191f', pose = makeRiderPose(options) } = options;
+  const { boardGeometry, boardTop, boardScale, bootScale } = pose;
   const colors = riderColors(ink);
 
   c.save();
   c.lineCap = 'round';
   c.lineJoin = 'round';
   drawBoard(c, colors, boardGeometry, boardScale);
-  drawBoot(c, colors, backAnkle[0], boardTop, -1, false, boardScale, bootScale);
-  drawLeg(c, colors, backHip, backKnee, backAnkle, false);
-  drawBoot(c, colors, frontAnkle[0], boardTop, 1, true, boardScale, bootScale);
-  drawLeg(c, colors, frontHip, frontKnee, frontAnkle, true);
-  drawArm(c, colors, backShoulder, backElbow, backWrist, false);
-  drawJacket(c, colors, pose);
-  drawArm(c, colors, frontShoulder, frontElbow, frontWrist, true);
-  drawHelmet(c, colors, head, headAngle);
+  drawBody(c, colors, pose, (_side, ankle, direction, near) => {
+    drawBoot(c, colors, ankle[0], boardTop, direction, near, boardScale, bootScale);
+  });
+  c.restore();
+}
+
+export function drawCrashSnowboarder(c, { motion, ink = '#21191f' }) {
+  const { board, boardGeometry, boardScale, riderPose: pose } = motion;
+  const colors = riderColors(ink);
+
+  c.save();
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  c.save();
+  c.translate(board.x, board.y);
+  c.rotate(board.angle);
+  drawBoard(c, colors, boardGeometry, boardScale);
+  c.restore();
+  drawBody(c, colors, pose, (side, ankle, direction, near) => {
+    c.save();
+    c.translate(...ankle);
+    c.rotate(pose[`${side}BootAngle`]);
+    drawBoot(c, colors, 0, pose[`${side}BootDepth`], direction, near, boardScale, pose.bootScale);
+    c.restore();
+  });
   c.restore();
 }

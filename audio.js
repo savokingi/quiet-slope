@@ -18,4 +18,12 @@ export class SnowAudio {
     osc.frequency.setValueAtTime(90,ac.currentTime);osc.frequency.exponentialRampToValueAtTime(32,ac.currentTime+.16);
     gain.gain.setValueAtTime(.06,ac.currentTime);gain.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.2);osc.connect(gain);gain.connect(ac.destination);osc.start();osc.stop(ac.currentTime+.22);
   }
+  crash(impact=5){
+    if(!this.ctx)return;
+    const ac=this.ctx,osc=ac.createOscillator(),gain=ac.createGain();
+    const power=Math.min(.14,.045+Math.abs(impact)*.008);
+    osc.type='triangle';osc.frequency.setValueAtTime(85,ac.currentTime);osc.frequency.exponentialRampToValueAtTime(24,ac.currentTime+.22);
+    gain.gain.setValueAtTime(power,ac.currentTime);gain.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.28);
+    osc.connect(gain);gain.connect(ac.destination);osc.start();osc.stop(ac.currentTime+.30);
+  }
 }

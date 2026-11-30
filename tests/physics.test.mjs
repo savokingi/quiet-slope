@@ -201,9 +201,9 @@ test('an inverted rider is stopped when the body reaches the snow even at low im
   p._land(p.terrain(p.p.x),.2);assert.equal(p.p.crashed,true);assert.equal(p.score,0);
 });
 
-test('a rotating nose affects landing quality but does not cause defeat while the body clears snow',()=>{
+test('a shallow nose contact affects landing quality while keeping the rider on the board',()=>{
   const p=flatPhysics();advance(p,.08,{jump:true},240);
-  p.update(1/240,{lean:.2});const events=untilLanding(p,()=>({lean:.2}));
+  p.update(1/240,{lean:.1});const events=untilLanding(p,()=>({lean:.1}));
   const land=events.find(e=>e.type==='land');
   assert.ok(land);assert.ok(land.impact>3);assert.equal(p.p.crashed,false);
   assert.ok(p.bodyContact().clearance>.006);

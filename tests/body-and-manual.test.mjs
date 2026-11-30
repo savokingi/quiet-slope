@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SnowPhysics} from '../physics.js';
-import {spinControl} from './helpers/driver.mjs';
+import {spinControl,challengeControl} from './helpers/driver.mjs';
 
 function flat(){const p=new SnowPhysics({hazards:false});p._height=()=>0;p.reset();return p;}
 function advance(p,seconds,input={}){
@@ -28,10 +28,11 @@ test('a short lean or standing on flat snow cannot farm manuals',()=>{
   assert.equal(p.score,0);assert.equal(p.p.manual,false);
 });
 
-test('a manual can link into an ollie and raise the next different trick multiplier',()=>{
+test('a manual can link into an aligned ollie and raise the next different trick multiplier',()=>{
   const p=flat();advance(p,.8,{lean:-1});advance(p,.4,{lean:.7,jump:true});
   p.update(1/240);const banked=p.score;assert.ok(banked>0);assert.equal(p.p.grounded,false);
-  const events=advance(p,1.5),landing=events.find(e=>e.type==='trick');
+  const events=[];for(let i=0;i<360&&!p.p.crashed;i++){p.update(1/240,challengeControl(p));events.push(...p.events);}
+  const landing=events.find(e=>e.type==='trick');
   assert.equal(p.p.crashed,false);assert.equal(landing.text,'Полёт');assert.equal(landing.multiplier,2);
   assert.equal(p.score,banked+landing.points);
 });
