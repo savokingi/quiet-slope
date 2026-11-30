@@ -44,6 +44,7 @@ export class SnowScene {
     this.poseLean = 0; this.poseCrouch = .22; this.landing = 0;
     this.particles.length = 0; this.traces.length = 0;
     this._traceBreak=true;
+    this._snowEmission=0;this._snowSeed=0;
     this.shake=0;this.crashFlash=0;
   }
 
@@ -75,7 +76,7 @@ export class SnowScene {
     if (event.type === 'jump') this.burst(physics.p, 12*fluff, .6,physics);
     if (event.type === 'grind-start') this.burst(physics.p,5,.35,physics);
     if (event.type === 'land') { this.burst(physics.p, 22*fluff, 1,physics); this.landing = .65; this._traceBreak=true; }
-    if (event.type === 'crash'&&event.cause!=='edge-catch') this.burst(physics.p, 32*fluff, 1.2,physics);
+    if (event.type === 'crash'&&!['edge-catch','powder-catch'].includes(event.cause)) this.burst(physics.p, 32*fluff, 1.2,physics);
     if(event.type==='edge-catch'){
       this.burstAt(event.x,event.y,24*fluff,.8,physics.crashMotion?.board.vx||0);
       if(!this.reducedMotion)this.shake=Math.max(this.shake,3);
@@ -125,12 +126,11 @@ export class SnowScene {
     this.poseLean = sceneMix(this.poseLean, running ? control.lean || 0 : 0, sceneEase(8, dt));
     const crouch = .22 + .72 * Math.max(p.crouch || 0, this.landing);
     this.poseCrouch = sceneMix(this.poseCrouch, crouch, sceneEase(12, dt)); this.landing *= Math.exp(-8 * dt);
-    this.updateParticles(dt, running||state==='crashed');
+    this.updateParticles(dt, running||state==='crashed',physics);
     if (running && p.grounded&&!physics.crashMotion) {
-      const spray=p.sprayIntensity||0;
-      if (sceneRandom(Math.floor(clock * 1000)) < dt*(12+spray*65)) this.burst(p,1+Math.floor(spray*3),.3+spray*.8,physics);
+      this.emitSurfaceSnow(dt,physics);
       const last = this.traces.at(-1);
-      if (!last || p.x - last.x > .12) {this.traces.push({x:p.x,y:physics.terrain(p.x).y,life:6,kind:p.snow.kind,noseSink:p.noseSink,slip:p.edgeSlip,pressure:sceneClamp(p.pressure/2,0,1),breakBefore:this._traceBreak});this._traceBreak=false;}
+      if (!last || p.x - last.x > .12) {this.traces.push({x:p.x,y:physics.terrain(p.x).y,life:8,kind:p.snow.kind,snowSink:p.snowSink,noseSink:p.noseSink,slip:p.edgeSlip,pressure:sceneClamp(p.pressure/2,0,1),breakBefore:this._traceBreak});this._traceBreak=false;}
     }else if(!p.grounded)this._traceBreak=true;
     if(running&&p.grinding&&sceneRandom(Math.floor(clock*1000)+17)<dt*32)this.burst(p,1,.22,physics);
     if (running) for (const t of this.traces) t.life -= dt;
@@ -353,11 +353,11 @@ export class SnowScene {
 
   captureNoseSnow(physics) {
     const p=physics.p;
-    if(physics.crashMotion||!p.grounded||p.noseSink<.008||Math.cos(p.angle)<.3)return null;
-    const from=p.x+.10,to=p.x+BOARD_GEOMETRY.halfLength*Math.cos(p.angle)+.18;
+    if(physics.crashMotion||!p.grounded||Math.max(p.snowSink,p.noseSink)<.008||Math.cos(p.angle)<.3)return null;
+    const from=p.x+(p.snowSink>.008?-1.12:.10),to=p.x+BOARD_GEOMETRY.halfLength*Math.cos(p.angle)+.18;
     const left=Math.max(0,Math.floor(this.sx(from))),right=Math.min(this.width,Math.ceil(this.sx(to)));
     const top=Math.max(0,Math.floor(Math.min(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))-3));
-    const bottom=Math.min(this.height,Math.ceil(Math.max(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))+.32*this.scale));
+    const bottom=Math.min(this.height,Math.ceil(Math.max(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))+.65*this.scale));
     const width=right-left,height=bottom-top;
     if(width<=0||height<=0)return null;
     const pixelWidth=Math.ceil(width*this.dpr),pixelHeight=Math.ceil(height*this.dpr);
@@ -396,8 +396,54 @@ export class SnowScene {
       life:.35+Math.random()*.65,r:.015+Math.random()*.047});
     if(this.particles.length>180)this.particles.splice(0,this.particles.length-180);
   }
-  updateParticles(dt, active) { for (const p of this.particles) if (active) { p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=7*dt;p.life-=dt; } this.particles = this.particles.filter(p=>p.life>0); }
-  drawSnow(palette) { const c=this.ctx;c.fillStyle=palette.night>.5?'#c9e0f5':'#f6fcff';for(const p of this.particles){c.globalAlpha=Math.min(.65,p.life);c.beginPath();c.arc(this.sx(p.x),this.sy(p.y),p.r*this.scale,0,Math.PI*2);c.fill();}c.globalAlpha=1; }
+  emitSurfaceSnow(dt,physics) {
+    const p=physics.p,speed=Math.abs(p.vx),weights=p.snow.weights;
+    if(speed<.35){this._snowEmission=0;return;}
+    const powder=weights.powder,ice=weights.ice;
+    const spray=p.sprayIntensity||0;
+    this._snowEmission+=Math.min(150,speed*(powder*(6+spray*9)+(1-powder)*(1+spray*5)))*Math.min(dt,.125);
+    const count=Math.floor(this._snowEmission);this._snowEmission-=count;
+    const direction=Math.sign(p.vx)||1;
+    const random=()=>sceneRandom(++this._snowSeed+211);
+    for(let i=0;i<count;i++){
+      const pick=random(),kind=pick<powder?'powder':pick<powder+ice?'ice':'packed';
+      const cloud=kind==='powder'&&random()<.34;
+      const nose=p.noseSink>.12&&random()<.22;
+      const along=(nose?.64:-.70)*direction,cos=Math.cos(p.angle),sin=Math.sin(p.angle);
+      const x=p.x+along*cos,y=physics.terrain(x).y;
+      const power=.35+spray*.7;
+      this.particles.push({x:x+(random()-.5)*.14,y:y-.02,
+        vx:p.vx*.12-direction*(.8+random()*2.1)*power,
+        vy:-(cloud?.45+random()*1.2:.6+random()*2.5)*power,
+        life:cloud?.55+random()*.3:.3+random()*.45,
+        r:cloud?.075+random()*.10:.012+random()*(kind==='powder'?.035:.02),
+        kind,cloud,age:0,spin:random()*6.28});
+    }
+    if(this.particles.length>220)this.particles.splice(0,this.particles.length-220);
+  }
+  updateParticles(dt, active,physics) {
+    for(const p of this.particles)if(active){
+      p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=(p.cloud?3.2:7)*dt;p.life-=dt;p.age=(p.age||0)+dt;
+      if(p.kind&&p.y>physics.terrain(p.x).y){p.life=Math.min(p.life,.07);p.vx*=Math.exp(-16*dt);}
+    }
+    this.particles=this.particles.filter(p=>p.life>0);
+  }
+  drawSnow(palette) {
+    const c=this.ctx;
+    for(const p of this.particles){
+      const x=this.sx(p.x),y=this.sy(p.y),r=p.r*this.scale;
+      c.globalAlpha=p.cloud?Math.min(.28,p.life*.65):Math.min(.8,p.life*1.8);
+      c.fillStyle=p.cloud?(palette.night>.5?'#bdd8ed':'#d2e4ec'):(palette.night>.5?'#dcefff':'#fcffff');
+      c.beginPath();
+      if(p.cloud)c.ellipse(x,y,r*(1+(p.age||0)*2),r*.65,0,0,Math.PI*2);
+      else if(p.kind==='ice'){
+        c.strokeStyle=palette.night>.5?'#b5d9f3':'#b0d7e7';c.lineWidth=Math.max(.6,r*.5);
+        const a=p.spin+(p.age||0)*7;c.moveTo(x-Math.cos(a)*r,y-Math.sin(a)*r);c.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r);c.stroke();continue;
+      }else c.arc(x,y,r,0,Math.PI*2);
+      c.fill();
+    }
+    c.globalAlpha=1;
+  }
   drawWeather(palette, clock, time, state) {
     const amount = state === 'menu' ? .12 : Math.max(.12,Math.sin(time/35-.5)); if(this.reducedMotion)return;
     const c=this.ctx;c.fillStyle=palette.night>.5?'#cee3f2':'#f7fdff';

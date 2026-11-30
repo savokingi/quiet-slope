@@ -96,7 +96,7 @@ function snowRenderGrain(ctx, left, right, scale, groundY, materialAt, night) {
   const shade = snowRenderBlend([105, 151, 184], [93, 151, 188], night);
   const glint = snowRenderBlend([255, 255, 255], [219, 243, 255], night);
   const first = Math.floor(left / .38) - 4;
-  ctx.lineCap = 'round';
+  ctx.lineCap = 'butt';
   for (let tile = first; tile * .38 <= right; tile++) {
     const seed = tile * 11;
     const world = tile * .38 + snowRenderRandom(seed) * .38;
@@ -157,8 +157,9 @@ function snowRenderTraces(ctx, sx, sy, width, scale, traces, physics, night) {
     const pressure = snowRenderUnit(((a.pressure ?? .5) + (b.pressure ?? .5)) * .5);
     const powder = kind === 'powder';
     const icy=kind==='ice';
-    const strokeWidth = scale * (powder ? .031 + pressure * .023 + (b.noseSink||0)*.10 : icy?.008:.015 + pressure * .012);
-    const depth = scale * (powder ? .061+(b.noseSink||0)*.25 : icy?.025:.045);
+    const immersion=((a.snowSink||0)+(b.snowSink||0))*.5;
+    const strokeWidth = scale * (powder ? .045 + pressure * .024 + immersion*.24 + (b.noseSink||0)*.10 : icy?.008+.012*(b.slip||0):.015 + pressure * .012);
+    const depth = scale * (powder ? .018+immersion*.35+(b.noseSink||0)*.08 : icy?.018:.035);
     const y0 = sy(a.y) + depth, y1 = sy(b.y) + depth;
     ctx.lineWidth = strokeWidth;
     ctx.beginPath();
@@ -172,6 +173,12 @@ function snowRenderTraces(ctx, sx, sy, width, scale, traces, physics, night) {
     ctx.lineTo(x1, y1 + strokeWidth * .54);
     ctx.strokeStyle = snowRenderInk(light, life * .72);
     ctx.stroke();
+    if(powder){
+      // The displaced snow forms a light lip above the shaded trench.
+      ctx.lineWidth=Math.max(.7,strokeWidth*.5);
+      ctx.beginPath();ctx.moveTo(x0,sy(a.y)-strokeWidth*.18);ctx.lineTo(x1,sy(b.y)-strokeWidth*.18);
+      ctx.strokeStyle=snowRenderInk(light,life*.90);ctx.stroke();
+    }
   }
 }
 

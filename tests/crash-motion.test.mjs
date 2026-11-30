@@ -55,6 +55,31 @@ test('edge catches trade forward speed for forward rotation and detach the rider
   assert.ok(Math.abs(hit.y - terrain(hit.x).y) < .08);
 });
 
+test('a board buried during an edge catch settles into the powder without snapping upward', () => {
+  const softDepth = .30;
+  const powder = { terrain: () => ({ y: 0, slope: 0, softDepth }) };
+  const motion = makeCrash({ y: .074, angle: .165, vx: 4.64, vy: 0, impact: 3 });
+  const { board } = motion;
+  const initialY = board.y, initialAngle = board.angle;
+  stepCrashMotion(motion, 1 / 240, powder);
+  assert.ok(Math.abs(board.y - initialY) < .005);
+  assert.ok(Math.abs(board.angle - initialAngle) < .01);
+  assert.equal(motion.firstBodyContact, false);
+
+  while (motion.time < 5 && !motion.settled) {
+    stepCrashMotion(motion, 1 / 240, powder);
+    for (const [along, down] of motion.profile) {
+      const bottom = board.y + along * Math.sin(board.angle) + down * Math.cos(board.angle)
+        + BOARD_GEOMETRY.thickness * .5;
+      assert.ok(bottom <= softDepth * .95 + .005);
+    }
+  }
+  assert.ok(motion.firstBodyContact);
+  assert.ok(motion.settled);
+  assert.ok(board.y > initialY);
+  assert.equal(Math.hypot(board.vx, board.vy, board.omega), 0);
+});
+
 test('articulated rider and loose board resolve snow contact without stretching or gaining energy', () => {
   for (const options of [{}, { y: -.57, angle: -.1, vy: 8, omega: 1 }, { y: -.64, angle: -.5, vx: 11, vy: 0, omega: -10 }]) {
     const motion = makeCrash(options), energy = mechanicalEnergy(motion);

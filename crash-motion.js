@@ -39,9 +39,9 @@ function crashMakeBody(pose, joints) {
     const a = joints[first], b = joints[second];
     links.push({ a, b, length: Math.hypot(a.point[0] - b.point[0], a.point[1] - b.point[1]) });
   }
-  function circle(part, radius, first, second = first, along = 0, across = 0) {
+  function circle(part, radius, first, second = first, along = 0, across = 0, soft = false) {
     const a = joints[first], b = joints[second];
-    circles.push({ part, radius, a, b, along, across, x: 0, y: 0 });
+    circles.push({ part, radius, a, b, along, across, soft, x: 0, y: 0 });
   }
   function localCircle(part, radius, joint, x, y, frame) {
     circle(part, radius, joint);
@@ -81,7 +81,7 @@ function crashMakeBody(pose, joints) {
     bend(shoulder, elbow, wrist, 2.55);
     for (const t of [.13, .38, .68]) circle('leg', .13, hip, knee, t);
     circle('knee', .109, knee);
-    for (const t of [.3, .63, .92]) circle('leg', .096, knee, ankle, t);
+    for (const t of [.3, .63, .92]) circle('leg', .096, knee, ankle, t, 0, t > .5);
     const direction = side === 'front' ? 1 : -1;
     const bootDepth = pose.boardTop - pose[ankle][1];
     for (const [x, radius] of [[-.107, .046], [0, .05], [.066, .049], [.158, .042]]) {
@@ -245,11 +245,12 @@ function crashLimitBend({ a, b, c, side, upperLimit }) {
   }
 }
 
-function crashSurfaceContact(x, y, radius, terrain, obstacles) {
+function crashSurfaceContact(x, y, radius, terrain, obstacles, softLayerFraction = 0) {
   const surface = terrain(x);
   const metric = Math.hypot(1, surface.slope);
   let nx = surface.slope / metric, ny = -1 / metric;
-  let depth = radius + CRASH_SKIN - (surface.y - y) / metric;
+  const supportY = surface.y + (surface.softDepth ?? 0) * softLayerFraction;
+  let depth = radius + CRASH_SKIN - (supportY - y) / metric;
   for (const item of obstacles) {
     if (x + radius < item.left || x - radius > item.right) continue;
     const point = [x, y];
@@ -310,7 +311,8 @@ function crashStepBody(motion, terrain, obstacles, events) {
     crashUpdateFrame(motion);
     for (const circle of motion.circles) {
       crashCirclePosition(circle, motion.riderPose);
-      const hit = crashSurfaceContact(circle.x, circle.y, circle.radius, terrain, obstacles);
+      const softLayerFraction = circle.soft || circle.part === 'boot' ? .64 : 0;
+      const hit = crashSurfaceContact(circle.x, circle.y, circle.radius, terrain, obstacles, softLayerFraction);
       if (hit.depth > 0) crashBodyContact(circle, hit, report);
     }
   }
@@ -365,7 +367,7 @@ function crashStepBoard(motion, terrain, obstacles, events) {
     let deepest;
     for (const [x, y] of motion.profile) {
       const dx = x * cos - y * sin, dy = x * sin + y * cos;
-      const hit = crashSurfaceContact(board.x + dx, board.y + dy, radius, terrain, obstacles);
+      const hit = crashSurfaceContact(board.x + dx, board.y + dy, radius, terrain, obstacles, .95);
       if (hit.depth > (deepest?.depth ?? 0)) deepest = { ...hit, dx, dy };
     }
     if (!deepest) break;

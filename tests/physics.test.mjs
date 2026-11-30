@@ -41,7 +41,8 @@ function boardPenetration(physics) {
 
 function assertBoardOnSnow(physics) {
   const penetration = boardPenetration(physics);
-  assert.ok(penetration < physics.p.noseSink + .001, `board passed below the compressed layer by ${penetration-physics.p.noseSink} m`);
+  const compressedLayer=physics.p.snowSink+physics.p.noseSink;
+  assert.ok(penetration < compressedLayer + .001, `board passed below the compressed layer by ${penetration-compressedLayer} m`);
   assert.ok(penetration > -0.008, `board floated by ${-penetration} m`);
 }
 

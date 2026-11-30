@@ -162,19 +162,21 @@ function handleEvents(){
     if(event.type==='trick')showTrick(event);
     if(event.type==='edge-catch'){
       releaseInput();$('controls').hidden=true;$('air-time').hidden=true;$('trick').classList.remove('show');
-      notify('Передний кант! Доску поймало в снегу.',1.4);
+      notify(event.cause==='powder-catch'?'Нос зарылся! Доску остановил пухляк.':'Передний кант! Доску поймало в снегу.',1.4);
     }
     if((event.type==='body-impact'||event.type==='board-impact')&&soundOn&&event.impact>2&&clock-lastCrashSound>.18){audio.crash(event.impact);lastCrashSound=clock;}
     if(event.type==='crash'){
       const best=saveRecord();$('record-label').textContent=best?'НОВЫЙ РЕКОРД':'ЕЩЁ ОДИН СПУСК';
       $('result-distance').textContent=Math.floor(physics.distance);$('result-score').textContent=physics.score;
       const bodyNames={head:'Голова',torso:'Корпус',hood:'Плечо',backpack:'Спина',leg:'Нога',knee:'Колено',arm:'Рука',elbow:'Локоть',hand:'Кисть'};
-      $('crash-reason').textContent=event.cause==='edge-catch'?'Передний кант зацепился за снег — райдера выбросило вперёд.'
+      $('crash-reason').textContent=event.cause==='powder-catch'?'Нос глубоко зарылся в пухляке — доску остановило, райдер полетел вперёд.'
+        :event.cause==='edge-catch'?'Передний кант зацепился за снег — райдера выбросило вперёд.'
         :`${event.obstacle?`Удар о препятствие «${event.obstacle}»`:'Касание снега'}: ${(bodyNames[event.bodyPart]||'тело райдера').toLowerCase()}.`;
       if(soundOn&&clock-lastCrashSound>.18){audio.crash(event.impact);lastCrashSound=clock;}
       setState('crashed');crashRevealAt=clock+1.2;$('crash-screen').hidden=true;
       $('surface-state').textContent='Падение';
       if(event.cause==='edge-catch')notify('Зацеп переднего канта',1.2);
+      if(event.cause==='powder-catch')notify('Зарылся в пухляке',1.2);
       $('announcer').textContent='Падение. Можно начать снова.';
     }
   }
@@ -184,7 +186,7 @@ function updateHud(){
   $('distance').textContent=Math.floor(physics.distance).toLocaleString('ru-RU');$('score').textContent=physics.score.toLocaleString('ru-RU');$('speed').textContent=`${Math.round(Math.hypot(motion.vx,motion.vy)*3.6)} км/ч`;
   $('air-time').hidden=physics.p.grounded||physics.p.onObstacle||physics.p.falling||state!=='playing';$('air-time').textContent=`${physics.airTime.toFixed(1)} с`;
   $('section-name').textContent=`${physics.terrain(physics.p.x+4).label} · ${physics.p.snow.label}`;
-  $('surface-state').textContent=physics.p.crashed?'Падение':physics.p.falling?'Срыв с доски':physics.p.noseSink>.07?'Нос зарывается · разгрузи ←':physics.p.edgeSlip>.2?'Срыв канта · отпусти тормоз':physics.p.springLoad>.45?'Опора загружена · отпускай олли':'';
+  $('surface-state').textContent=physics.p.crashed?'Падение':physics.p.falling?'Срыв с доски':physics.p.snowPlough>.35?'Глубоко зарылся · разгрузи ←':physics.p.noseSink>.07?'Нос зарывается · разгрузи ←':physics.p.edgeSlip>.2?'Срыв канта · отпусти тормоз':physics.p.springLoad>.45?'Опора загружена · отпускай олли':physics.p.snowSink>.045?'Пухляк · держи нос свободным':'';
   nextChallenge=physics.hazardsEnabled&&!physics.p.falling?physics.obstacles.ahead(physics.p.x-.9,22):null;
   $('challenge').hidden=!nextChallenge;
   if(nextChallenge){
@@ -196,13 +198,14 @@ function updateHud(){
     $('air-time').hidden=true;
   }
   const grinding=physics.p.grinding;
-  const risk=grinding?Math.min(1,Math.abs(physics.p.grindBalance)/.8):physics.p.balanceRisk;
-  const balancing=state==='playing'&&(grinding||physics.p.grounded&&Boolean(physics.p.balancePivot));
+  const ploughing=physics.p.grounded&&physics.p.snowPlough>.05;
+  const risk=grinding?Math.min(1,Math.abs(physics.p.grindBalance)/.8):ploughing?physics.p.snowPlough:physics.p.balanceRisk;
+  const balancing=state==='playing'&&!physics.p.falling&&(grinding||ploughing||physics.p.grounded&&Boolean(physics.p.balancePivot));
   $('balance').hidden=!balancing;
   $('balance').dataset.danger=String(risk>.7);
   $('balance').setAttribute('aria-valuenow',String(Math.round(risk*100)));
   $('balance-fill').style.transform=`scaleX(${risk})`;
-  $('balance-label').textContent=grinding?(risk>.45?(physics.p.grindBalance<0?'Баланс гринда — жми →':'Баланс гринда — жми ←'):'Гринд · держи баланс ←/→'):risk>.7?(physics.p.balancePivot<0?'Слишком назад — жми →':'Клюёшь носом — жми ←'):'Баланс · короткие нажатия';
+  $('balance-label').textContent=grinding?(risk>.45?(physics.p.grindBalance<0?'Баланс гринда — жми →':'Баланс гринда — жми ←'):'Гринд · держи баланс ←/→'):ploughing?(risk>.65?'Нос вязнет — жми ←':'Пухляк · разгрузи нос ←'):risk>.7?(physics.p.balancePivot<0?'Слишком назад — жми →':'Клюёшь носом — жми ←'):'Баланс · короткие нажатия';
   const chain=physics.tricks.chainState,preview=physics.tricks.preview;
   $('chain').hidden=!chain.count;scene.dataset.chainActive=String(Boolean(chain.count));
   $('chain-multiplier').textContent=`×${chain.multiplier}`;$('chain-label').textContent=`Серия · ${chain.count}`;
