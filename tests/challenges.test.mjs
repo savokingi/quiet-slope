@@ -83,7 +83,12 @@ test('grazing a solid rock resolves the remaining step and never freezes the air
     crash=p.events.find(e=>e.type==='crash')||crash;
   }
   assert.ok(impact);assert.ok(p.p.x>impact.x+3);
-  assert.ok(p.time>impact.time+.2);assert.ok(crash?.bodyPart);assert.ok(p.bodyContact().clearance>=.006-1e-8);
+  assert.ok(p.time>impact.time+.2);assert.ok(p.bodyContact().clearance>=.006-1e-8);
+  if(p.p.crashed)assert.ok(crash?.bodyPart);
+  else{
+    assert.ok(Math.abs(p.time-7.5)<1e-8,'a recoverable graze must keep advancing every fixed step');
+    assert.equal(p.p.grounded,true);assert.equal(p.p.falling,false);assert.ok(Math.abs(p.p.angle)<.1);
+  }
 });
 
 test('releasing held ollie on the first step after landing cannot lose the release',()=>{

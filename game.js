@@ -276,7 +276,7 @@ function handleEvents(){
     if(event.type==='trick')showTrick(event);
     if(event.type==='edge-catch'){
       releaseInput();$('controls').hidden=true;$('air-time').hidden=true;$('trick').classList.remove('show');
-      notify(event.cause==='powder-catch'?'Нос зарылся! Доску остановил пухляк.':'Передний кант! Доску поймало в снегу.',1.4);
+      notify(event.cause==='powder-catch'?'Нос зарылся! Доску остановил пухляк.':event.cause==='tail-catch'?'Жёстко на хвост! Райдер потерял опору.':'Передний кант! Доску поймало в снегу.',1.4);
     }
     if((event.type==='body-impact'||event.type==='board-impact')&&soundOn&&event.impact>2&&clock-lastCrashSound>.18){audio.crash(event.impact);lastCrashSound=clock;}
     if(event.type==='crash'){
@@ -284,12 +284,14 @@ function handleEvents(){
       $('result-distance').textContent=Math.floor(physics.distance);$('result-score').textContent=physics.score;
       const bodyNames={head:'Голова',torso:'Корпус',hood:'Плечо',backpack:'Спина',leg:'Нога',knee:'Колено',arm:'Рука',elbow:'Локоть',hand:'Кисть'};
       $('crash-reason').textContent=event.cause==='powder-catch'?'Нос глубоко зарылся в пухляке — доску остановило, райдер полетел вперёд.'
+        :event.cause==='tail-catch'?'Хвост доски принял сильный удар — райдер потерял опору.'
         :event.cause==='edge-catch'?'Передний кант зацепился за снег — райдера выбросило вперёд.'
         :`${event.obstacle?`Удар о препятствие «${event.obstacle}»`:'Касание снега'}: ${(bodyNames[event.bodyPart]||'тело райдера').toLowerCase()}.`;
       if(soundOn&&clock-lastCrashSound>.18){audio.crash(event.impact);lastCrashSound=clock;}
       setState('crashed');crashRevealAt=clock+1.2;$('crash-screen').hidden=true;
       $('surface-state').textContent='Падение';
       if(event.cause==='edge-catch')notify('Зацеп переднего канта',1.2);
+      if(event.cause==='tail-catch')notify('Жёсткая посадка на хвост',1.2);
       if(event.cause==='powder-catch')notify('Зарылся в пухляке',1.2);
       $('announcer').textContent='Падение. Можно начать снова.';
     }

@@ -47,11 +47,11 @@ test('the helmet touches snow before an inverted board lands, without any visibl
   assert.equal(p.tricks.preview,null);assert.equal(p.tricks.chainState.count,0);
 });
 
-test('angle and impact alone cannot cause defeat when no body part touches snow',()=>{
+test('angle and nominal impact alone cannot cause defeat or bank an unstable landing',()=>{
   const p=flat();p.p.angle=1.2;p.airTime=.8;p.tricks.beginAir(1.2);
   p.tricks.trackAir(1.2,.8,false);p._land(p.terrain(0),20);
   assert.equal(p.p.crashed,false);assert.ok(p.bodyContact().clearance>.006);
-  assert.ok(p.events.some(e=>e.type==='land'));assert.equal(p.events.find(e=>e.type==='trick').quality,'hard');
+  assert.ok(p.events.some(e=>e.type==='land'));assert.equal(p.events.some(e=>e.type==='trick'),false);assert.equal(p.score,0);
 });
 
 test('both double flip directions are achievable on a generated ramp and bank after landing',()=>{

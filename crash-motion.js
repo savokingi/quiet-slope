@@ -136,7 +136,7 @@ function crashUpdateBounds(motion) {
   focus.y = pose.hip[1] * .58 + pose.shoulder[1] * .42;
 }
 
-function crashEdgeLaunch(joints, x, y, vx, vy, omega, impact) {
+function crashEdgeLaunch(joints, x, y, vx, vy, omega, impact,catchDirection) {
   let totalMass = 0, cx = 0, cy = 0, inertia = 0;
   for (const joint of joints) {
     totalMass += joint.mass;
@@ -148,7 +148,7 @@ function crashEdgeLaunch(joints, x, y, vx, vy, omega, impact) {
   for (const joint of joints) inertia += joint.mass * ((joint.point[0] - cx) ** 2 + (joint.point[1] - cy) ** 2);
 
   const centreVX = vx - omega * (cy - y), centreVY = vy + omega * (cx - x);
-  const forward = Math.sign(vx) || 1;
+  const forward = Math.sign(catchDirection) || Math.sign(vx) || 1;
   const kick = crashClamp(Math.abs(vx) * .33 + Math.max(0, impact) * .12, 0, 5.1);
   const spinLimit = Math.sqrt(omega ** 2 + totalMass * centreVX ** 2 * .45 / inertia);
   const spin = crashClamp(omega + forward * kick, -spinLimit, spinLimit);
@@ -160,7 +160,7 @@ function crashEdgeLaunch(joints, x, y, vx, vy, omega, impact) {
 }
 
 export function createCrashMotion({ pose, x, y, angle, vx, vy, omega, boardGeometry = pose.boardGeometry,
-  edgeCatch = false, impact = 0 }) {
+  edgeCatch = false, impact = 0,catchDirection }) {
   const riderPose = { ...pose };
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const jointsByName = {};
@@ -175,9 +175,9 @@ export function createCrashMotion({ pose, x, y, angle, vx, vy, omega, boardGeome
   const boardScale = pose.boardScale;
   const board = { x, y, angle, vx, vy, omega };
   if (edgeCatch) {
-    crashEdgeLaunch(joints, x, y, vx, vy, omega, impact);
+    crashEdgeLaunch(joints, x, y, vx, vy, omega, impact,catchDirection);
     board.vx *= .39;
-    board.omega = crashClamp(omega * .5 + Math.sign(vx) * Math.min(2.6, Math.abs(vx) * .20), -5, 5);
+    board.omega = crashClamp(omega * .5 + (Math.sign(catchDirection)||Math.sign(vx)) * Math.min(2.6, Math.abs(vx) * .20), -5, 5);
   }
 
   const motion = {

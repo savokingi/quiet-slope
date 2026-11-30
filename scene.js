@@ -77,7 +77,7 @@ export class SnowScene {
     if (event.type === 'jump') this.burst(physics.p, 12*fluff, .6,physics);
     if (event.type === 'grind-start') this.burst(physics.p,5,.35,physics);
     if (event.type === 'land') { this.burst(physics.p, 22*fluff, 1,physics); this.landing = .65; this._traceBreak=true; }
-    if (event.type === 'crash'&&!['edge-catch','powder-catch'].includes(event.cause)) this.burst(physics.p, 32*fluff, 1.2,physics);
+    if (event.type === 'crash'&&!['edge-catch','tail-catch','powder-catch'].includes(event.cause)) this.burst(physics.p, 32*fluff, 1.2,physics);
     if(event.type==='edge-catch'){
       this.burstAt(event.x,event.y,24*fluff,.8,physics.crashMotion?.board.vx||0);
       if(!this.reducedMotion)this.shake=Math.max(this.shake,3);
