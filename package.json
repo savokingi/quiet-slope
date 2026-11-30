@@ -1,9 +1,9 @@
 {
   "name": "quiet-slope",
-  "version": "9.0.1",
+  "version": "9.0.2",
   "private": true,
   "type": "module",
   "description": "Atmospheric silhouette snowboard game",
-  "scripts": { "start": "node serve.mjs", "build": "node make-icons.mjs && node build.mjs", "test": "node --test tests/*.test.mjs", "check": "node --check game.js && node --check scene.js && node --check snow.js && node --check snow-renderer.js && node --check rider.js && node --check rider-pose.js && node --check tricks.js && node --check collision.js && node --check obstacles.js && node --check terrain.js && node --check air-motion.js && node --check physics.js && node --check input.js && node --check audio.js && node --check sw.js" },
+  "scripts": { "start": "node serve.mjs", "build": "node make-icons.mjs && node build.mjs", "test": "node --test tests/*.test.mjs", "check": "node --check game.js && node --check scene.js && node --check snow.js && node --check snow-renderer.js && node --check rider.js && node --check rider-pose.js && node --check tricks.js && node --check collision.js && node --check obstacles.js && node --check terrain.js && node --check air-motion.js && node --check physics.js && node --check viewport.js && node --check input.js && node --check audio.js && node --check sw.js" },
   "engines": { "node": ">=20" }
 }

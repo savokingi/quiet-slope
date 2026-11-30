@@ -2,6 +2,7 @@ import { SnowPhysics } from './physics.js';
 import { BoardInput } from './input.js';
 import { SnowAudio } from './audio.js';
 import { SnowScene } from './scene.js';
+import { bindGameViewport } from './viewport.js';
 
 const $ = id => document.getElementById(id);
 const scene = $('game'), canvas = $('landscape'), ctx = canvas.getContext('2d', {alpha:false});
@@ -16,6 +17,13 @@ let width=1280,height=720,dpr=1;
 let state='menu',lastTime=0,clock=0,hudClock=0,sky='sunset',skyCurrent=1,skyWanted=1;
 let noticeUntil=0,trickUntil=0;
 let helpResumes=false,soundOn=false,firstJump=false,firstLanding=false,firstManual=false,firstTakeoff=false,deferredInstall=null,nextChallenge=null;
+let installResumes=false;
+const appleTouch=/iPhone|iPad|iPod/.test(navigator.userAgent||'')||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const fullscreenElement=()=>document.fullscreenElement||document.webkitFullscreenElement;
+const isAppMode=()=>navigator.standalone===true||matchMedia('(display-mode:standalone)').matches
+  ||matchMedia('(display-mode:fullscreen)').matches&&!fullscreenElement();
+const canFullscreen=()=>Boolean((scene.requestFullscreen&&document.fullscreenEnabled!==false)
+  ||(scene.webkitRequestFullscreen&&document.webkitFullscreenEnabled!==false));
 let rideNumber=0;
 let record={distance:0,score:0};
 try { const saved=JSON.parse(localStorage.getItem('quiet-slope-v2-record')||'{}'); record.distance=Number(saved.distance)||0;record.score=Number(saved.score)||0; } catch {}
@@ -49,15 +57,30 @@ function startRide() {
   firstJump=false;firstLanding=false;firstManual=false;firstTakeoff=false;setState('playing');
   notify('Впереди валун: зажми «Олли» и отпусти перед ним.',4);updateHud();
   if(soundOn)audio.init();
-  if(matchMedia('(pointer:coarse)').matches&&!matchMedia('(display-mode:standalone)').matches) enterFullscreen();
+  if(matchMedia('(pointer:coarse)').matches&&!isAppMode()&&canFullscreen()) enterFullscreen(false);
 }
 function pauseRide(){if(state==='playing'){saveRecord();setState('paused');$('resume').focus();}}
 function resumeRide(){if(state==='paused'){setState('playing');lastTime=performance.now();}}
 function mainMenu(){saveRecord();physics.reset(route.seed,route.id);renderer.reset();setState('menu');updateMenu();}
-async function enterFullscreen(){
-  try {if(!document.fullscreenElement&&scene.requestFullscreen)await scene.requestFullscreen({navigationUI:'hide'});if(document.fullscreenElement&&screen.orientation?.lock)await screen.orientation.lock('landscape');}catch{}
+async function enterFullscreen(manual=true){
+  if(isAppMode()){gameViewport.sync();return;}
+  if(!canFullscreen()){if(manual)openInstallGuide();return;}
+  try {
+    if(!fullscreenElement()){
+      if(scene.requestFullscreen)await scene.requestFullscreen({navigationUI:'hide'});
+      else await scene.webkitRequestFullscreen();
+    }
+    if(fullscreenElement()&&screen.orientation?.lock){try{await screen.orientation.lock('landscape');}catch{}}
+    gameViewport.sync();
+  }catch{if(manual){if(appleTouch)openInstallGuide();else notify('Полный экран недоступен. Попробуй установить игру через меню браузера.',5);}}
 }
-$('fullscreen').addEventListener('click',()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else enterFullscreen();});
+$('fullscreen').addEventListener('click',()=>{
+  if(fullscreenElement()){
+    const exit=document.exitFullscreen||document.webkitExitFullscreen;
+    if(exit)Promise.resolve(exit.call(document)).catch(()=>{});
+  }
+  else enterFullscreen();
+});
 for(const id of ['start','restart','restart-pause'])$(id).addEventListener('click',startRide);
 $('pause').addEventListener('click',pauseRide);$('resume').addEventListener('click',resumeRide);
 for(const id of ['menu-pause','menu-crash'])$(id).addEventListener('click',mainMenu);
@@ -79,7 +102,7 @@ for(const button of document.querySelectorAll('[data-action]')){
   button.addEventListener('blur',()=>input.release(`button:${button.id}`));
 }
 window.addEventListener('keydown',event=>{
-  if($('help-dialog').open)return;
+  if($('help-dialog').open||$('install-dialog').open)return;
   if(event.target.closest('button')&&['Enter','Space'].includes(event.code))return;
   if(keyActions[event.code])event.preventDefault();
   if(!event.repeat&&['Escape','KeyP'].includes(event.code)){if(state==='playing')pauseRide();else if(state==='paused')resumeRide();return;}
@@ -99,12 +122,14 @@ for(const button of document.querySelectorAll('[data-sky]'))button.addEventListe
   for(const item of document.querySelectorAll('[data-sky]'))item.setAttribute('aria-pressed',String(item===button));
 });
 
-function resize(){
-  width=scene.clientWidth;height=scene.clientHeight;dpr=Math.min(devicePixelRatio||1,2);
+function resize(size){
+  if(width===size.width&&height===size.height&&dpr===size.dpr
+    &&canvas.width===Math.round(size.width*size.dpr)&&canvas.height===Math.round(size.height*size.dpr))return;
+  width=size.width;height=size.height;dpr=size.dpr;
   canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
   renderer.resize(width,height,dpr);
 }
-addEventListener('resize',resize);resize();
+const gameViewport=bindGameViewport(scene,{onResize:resize});
 
 function getSkyValue(dt){
   if(state==='paused')return skyCurrent;
@@ -199,8 +224,43 @@ function frame(now){
   scene.style.setProperty('--ink',shot.ink);scene.dataset.skyTheme=shot.night>.5?'night':'day';
   requestAnimationFrame(frame);
 }
-window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstall=event;$('install').hidden=false;});
-$('install').addEventListener('click',async()=>{if(!deferredInstall)return;await deferredInstall.prompt();deferredInstall=null;$('install').hidden=true;});
+function updateDisplayControls(){
+  const app=isAppMode();scene.dataset.displayMode=app?'app':fullscreenElement()?'fullscreen':'browser';
+  $('install').hidden=app||(!appleTouch&&!deferredInstall);
+  $('install').textContent=appleTouch?'На весь экран на iPhone':'Установить на телефон';
+  $('install-note').hidden=!appleTouch||app;
+  $('fullscreen').hidden=app;
+  $('fullscreen').setAttribute('aria-label',appleTouch&&!canFullscreen()?'Как открыть на весь экран':'Полный экран');
+}
+function openInstallGuide(){
+  if($('install-dialog').open)return;
+  installResumes=state==='playing';if(installResumes)pauseRide();releaseInput();
+  $('install-title').textContent=appleTouch?'Без панелей Safari':'Установить игру';
+  $('install-description').textContent=appleTouch
+    ?'На iPhone игра открывается без панелей браузера при запуске с иконки на главном экране.'
+    :'Установленная игра запускается в отдельном окне и может работать без интернета после первой загрузки.';
+  const steps=appleTouch?[
+    'Открой эту страницу в Safari и нажми «Поделиться» в меню браузера.',
+    'Выбери «На экран Домой». Если есть переключатель запуска как веб-приложения, оставь его включённым.',
+    'Нажми «Добавить», затем открой «Тихий склон» с новой иконки.',
+    'Для широкого обзора поверни iPhone горизонтально.'
+  ]:['Открой меню браузера.','Выбери «Установить приложение» или «Добавить на главный экран».','Запускай игру с созданной иконки.'];
+  $('install-steps').replaceChildren(...steps.map(text=>{const item=document.createElement('li');item.textContent=text;return item;}));
+  if(!$('install-dialog').open)$('install-dialog').showModal();
+}
+for(const id of ['close-install','install-done'])$(id).addEventListener('click',()=>$('install-dialog').close());
+$('install-dialog').addEventListener('close',()=>{if(installResumes)resumeRide();installResumes=false;});
+$('install').addEventListener('click',async()=>{
+  if(!deferredInstall){openInstallGuide();return;}
+  try{await deferredInstall.prompt();await deferredInstall.userChoice;}catch{}
+  deferredInstall=null;updateDisplayControls();
+});
+window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredInstall=event;updateDisplayControls();});
+window.addEventListener('appinstalled',()=>{deferredInstall=null;updateDisplayControls();});
+window.addEventListener('pageshow',()=>{updateDisplayControls();gameViewport.sync();});
+for(const event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,updateDisplayControls);
+for(const mode of ['standalone','fullscreen'])matchMedia(`(display-mode:${mode})`).addEventListener?.('change',updateDisplayControls);
+updateDisplayControls();
 if('serviceWorker'in navigator&&location.protocol!=='file:'){
   scene.dataset.offlineState='installing';
   navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{scene.dataset.offlineReady='true';scene.dataset.offlineState='ready';}).catch(error=>{scene.dataset.offlineState='unavailable';scene.dataset.offlineError=error.message;});
