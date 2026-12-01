@@ -47,9 +47,8 @@ jobs:
       - name: Run real Android release smoke tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
-          # 37.3 forces a single vCPU on four-core Intel hosts and stalls
-          # Android's system_server. 35.4.9 supports this API and two vCPUs.
+          api-level: 31
+          # Keep the engine fixed while testing the lighter AOSP image.
           emulator-build: 13025442
           target: default
           arch: x86_64
@@ -68,7 +67,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: snowboard-xtreme-12.2.0-emulator-api35
+          name: snowboard-xtreme-12.2.0-emulator-api31
           path: qa-results/
           if-no-files-found: warn
           retention-days: 30

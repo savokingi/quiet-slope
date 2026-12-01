@@ -291,16 +291,27 @@ class Smoke:
         require(digest == APK_SHA256, f"Unexpected APK SHA-256: {digest}")
         self.report["apk_sha256"] = digest
         self.report["android_api"] = int(shell("getprop", "ro.build.version.sdk"))
-        require(self.report["android_api"] in {35, 36}, "Expected Android API 35 or 36")
+        require(self.report["android_api"] in {31, 35, 36}, "Expected Android API 31, 35 or 36")
         require(shell("getprop", "ro.kernel.qemu") == "1", "Expected an Android emulator")
         shell("mkdir", "-p", DEVICE_ROOT)
         adb("logcat", "-c")
         self.logs_started = True
         (self.out / "device-fingerprint.txt").write_text(shell("getprop", "ro.build.fingerprint") + "\n", encoding="utf-8")
-        (self.out / "webview-provider.txt").write_text(shell("dumpsys", "webviewupdate") + "\n", encoding="utf-8")
+        provider = shell("dumpsys", "webviewupdate")
+        (self.out / "webview-provider.txt").write_text(provider + "\n", encoding="utf-8")
         wait_for("unlocked Android user", lambda: "RUNNING_UNLOCKED" in shell("dumpsys", "user"), timeout=180)
         shell("input", "keyevent", "KEYCODE_WAKEUP")
         shell("wm", "dismiss-keyguard")
+        self.stage = "platform-preflight"
+        settings = shell("am", "start", "-W", "-a", "android.settings.SETTINGS", timeout=60)
+        (self.out / "platform-launch.txt").write_text(settings + "\n", encoding="utf-8")
+        self.screenshot("platform-settings")
+        require("Status: ok" in settings, f"Android cannot launch its own Settings: {settings}")
+        version = re.search(r"Current WebView package.*?,\s*(\d+)\.", provider)
+        require(version is not None and int(version[1]) >= 93, "This emulator needs WebView 93 or newer for the release's JavaScript")
+        self.passed({"settings_launched": True, "webview_major": int(version[1])})
+        shell("input", "keyevent", "KEYCODE_HOME")
+        self.stage = "setup"
         installed = adb("install", "--no-streaming", str(self.apk), timeout=300).decode().strip()
         require("Success" in installed, installed)
         info = shell("dumpsys", "package", PACKAGE)
@@ -310,7 +321,7 @@ class Smoke:
         self.passed()
 
         self.stage = "online-launch-canvas"
-        wait_for("connected emulator", lambda: active_network() not in {"none", "null"})
+        wait_for("connected emulator", lambda: active_network() not in {"none", "null"}, timeout=120)
         self.rotate_setup = True
         shell("wm", "fixed-to-user-rotation", "enabled")
         shell("wm", "user-rotation", "lock", "0")
