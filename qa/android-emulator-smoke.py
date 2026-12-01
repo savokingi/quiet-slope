@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""Exercise the signed Snowboard Xtreme APK on a freshly booted Android AVD."""
+
+import argparse
+import hashlib
+import io
+import json
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from statistics import median
+
+from PIL import Image
+
+
+PACKAGE = "com.savokingi.quietslope"
+ACTIVITY = f"{PACKAGE}/.MainActivity"
+APK_SHA256 = "bc8ed0762efe20a49edb79079cf92a26583227cae41892198519fa21579578d6"
+SOURCE_SHA = "4fc402d7d303660a3d25f67c7511b384d7677e87"
+DEVICE_ROOT = "/data/local/tmp/snowboard-smoke"
+START = ("Ехать", "Повторить спуск")
+HELP = "Управление"
+PAUSE = "Продолжим спуск?"
+RESUME = "Продолжить"
+REALISM = ("Реализм", "Реализм · вкл", "Реализм · выкл")
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def adb(*args, timeout=20):
+    command = ["adb", *args]
+    result = subprocess.run(command, capture_output=True, timeout=timeout)
+    if result.returncode:
+        output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+        raise RuntimeError(f"{' '.join(command)} returned {result.returncode}: {output.strip()}")
+    return result.stdout
+
+
+def shell(*args, timeout=20):
+    return adb("shell", *args, timeout=timeout).decode("utf-8", errors="replace").strip()
+
+
+def wait_for(description, probe, timeout=20):
+    deadline = time.monotonic() + timeout
+    while True:
+        value = probe()
+        if value:
+            return value
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Timed out waiting for {description}")
+        time.sleep(0.35)
+
+
+def bounds(node):
+    match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+    if match:
+        x1, y1, x2, y2 = map(int, match.groups())
+        if x1 < x2 and y1 < y2:
+            return x1, y1, x2, y2
+    return None
+
+
+def labels(node):
+    return tuple(" ".join(node.get(key, "").split()).casefold() for key in ("text", "content-desc"))
+
+
+def find(tree, *names, button=False):
+    expected = {name.casefold() for name in names}
+    for node in tree.iter("node"):
+        if node.get("package") != PACKAGE or not bounds(node):
+            continue
+        if button and (
+            node.get("enabled") == "false"
+            or (
+                node.get("clickable") != "true"
+                and not node.get("class", "").endswith(("Button", "Switch", "CheckBox"))
+            )
+        ):
+            continue
+        if expected.intersection(labels(node)):
+            return node
+    return None
+
+
+def flag(node):
+    if node is None:
+        return None
+    for name in labels(node):
+        state = re.fullmatch(r"реализм\s*[·:–-]\s*(вкл|выкл)\.?", name)
+        if state:
+            return state[1] == "вкл"
+    if node.get("checkable") == "true" and node.get("checked") in {"true", "false"}:
+        return node.get("checked") == "true"
+    return None
+
+
+def tap_at(x, y):
+    return f"input touchscreen tap {x} {y}"
+
+
+def tap_command(node):
+    left, top, right, bottom = bounds(node)
+    return tap_at((left + right) // 2, (top + bottom) // 2)
+
+
+def capture_command(name):
+    return f"screencap -p {DEVICE_ROOT}/{name}.png"
+
+
+def active_network():
+    output = shell("dumpsys", "connectivity")
+    match = re.search(r"^\s*Active default network:\s*(\S+)", output, re.MULTILINE)
+    require(match, "dumpsys connectivity did not expose the active default network")
+    return match[1]
+
+
+def game_controls(tree):
+    # The HUD updates continuously. Use the actual WebView bounds and the
+    # release CSS geometry for this portrait emulator instead of waiting for
+    # UI Automator's idle timeout halfway down the first slope.
+    view = next(
+        (node for node in tree.iter("node") if node.get("package") == PACKAGE
+         and node.get("class") == "android.webkit.WebView" and bounds(node)),
+        None,
+    )
+    require(view is not None, "No bounded WebView in the menu hierarchy")
+    left, top, right, bottom = bounds(view)
+    scale = int(shell("wm", "density").splitlines()[-1].split()[-1]) / 160
+    width = (right - left) / scale
+    require(300 <= width <= 600 and bottom - top > right - left, f"Unexpected portrait WebView width: {width:g} CSS px")
+    compact = width <= 360
+    margin = 12 if compact else 18
+    lean = 57 if compact else 66
+    jump_width = 70 if compact else 82
+    jump_radius = 32 if compact else 40
+    caption_and_bottom = 48
+    return {
+        "pause": (round(right - 36 * scale), round(top + 34 * scale)),
+        "ollie": (round(right - (margin + jump_width / 2) * scale),
+                  round(bottom - (caption_and_bottom + jump_radius) * scale), jump_radius * scale),
+        "left": (round(left + (margin + lean / 2) * scale),
+                 round(bottom - (caption_and_bottom + lean / 2) * scale), lean / 2 * scale),
+        "right": (round(left + (margin + lean * 1.5 + (8 if compact else 10)) * scale),
+                  round(bottom - (caption_and_bottom + lean / 2) * scale), lean / 2 * scale),
+    }
+
+
+def button_contrast(image, x, y, radius):
+    # Compare the fill with nearby snow in the same frame so camera motion
+    # affects the measurement less. Skip the icon and the antialiased edge.
+    image = image.convert("L")
+    fill, surroundings = [], []
+    for dy in range(-round(radius * 1.3), round(radius * 1.3) + 1, 2):
+        for dx in range(-round(radius * 1.3), round(radius * 1.3) + 1, 2):
+            if not (0 <= x + dx < image.width and 0 <= y + dy < image.height):
+                continue
+            distance = (dx * dx + dy * dy) / (radius * radius)
+            if 0.50 ** 2 <= distance <= 0.73 ** 2:
+                fill.append(image.getpixel((x + dx, y + dy)))
+            if 1.15 ** 2 <= distance <= 1.29 ** 2:
+                surroundings.append(image.getpixel((x + dx, y + dy)))
+    return median(fill) - median(surroundings)
+
+
+class Smoke:
+    def __init__(self, apk, out):
+        self.apk = apk
+        self.out = out
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.report = {"package": PACKAGE, "source_sha": SOURCE_SHA, "checks": {}}
+        self.stage = "setup"
+        self.rotate_setup = False
+        self.network_changed = False
+        self.logs_started = False
+
+    def passed(self, detail=True):
+        self.report["checks"][self.stage] = detail
+        print(f"PASS {self.stage}", flush=True)
+
+    def screenshot(self, name):
+        data = adb("exec-out", "screencap", "-p")
+        (self.out / f"{name}.png").write_bytes(data)
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()
+            return image.copy()
+
+    def ui(self, name, condition):
+        output = b""
+
+        def query():
+            nonlocal output
+            # Remove the old dump to avoid reusing stale UI on a failed dump.
+            output = adb("shell", f"rm -f {DEVICE_ROOT}/window.xml; "
+                         f"uiautomator dump {DEVICE_ROOT}/window.xml; "
+                         f"if test -s {DEVICE_ROOT}/window.xml; then cat {DEVICE_ROOT}/window.xml; fi",
+                         timeout=16)
+            offset = output.find(b"<?xml")
+            if offset < 0:
+                return None
+            data = output[offset:]
+            (self.out / f"{name}.xml").write_bytes(data)
+            tree = ET.fromstring(data)
+            return tree if condition(tree) else None
+
+        try:
+            return wait_for(f"game accessibility checkpoint {name}", query, timeout=25)
+        except Exception:
+            (self.out / f"{name}-uiautomator.txt").write_bytes(output)
+            self.screenshot(name)
+            raise
+
+    def menu(self, name):
+        return self.ui(name, lambda tree: find(tree, *START, button=True) is not None
+                       and find(tree, HELP, button=True) is not None)
+
+    def paused(self, name):
+        tree = self.ui(name, lambda tree: find(tree, PAUSE) is not None
+                       and find(tree, RESUME, button=True) is not None)
+        self.screenshot(name)
+        return tree
+
+    def realism(self, name, enabled):
+        tree = self.ui(name, lambda tree: flag(find(tree, *REALISM, button=True)) is enabled)
+        self.screenshot(name)
+        return find(tree, *REALISM, button=True).attrib
+
+    def launch(self, *, fresh=False):
+        if fresh:
+            shell("am", "force-stop", PACKAGE)
+        output = shell("am", "start", "-W", "-n", ACTIVITY,
+                       "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+                       timeout=30)
+        require("Status: ok" in output, f"Activity launch failed: {output}")
+
+    def drive(self, start, last_action, frames=()):
+        # Send these actions together so host round trips and accessibility
+        # queries do not let an unattended ride run into the first obstacle.
+        commands = [tap_command(start), "sleep 0.35", *frames, last_action]
+        shell("set -e; " + "; ".join(commands), timeout=25)
+
+    def hold(self, name, start, controls):
+        x, y, radius = controls[name]
+        before, during, after = (f"{name}-{state}" for state in ("idle", "held", "released"))
+        self.drive(
+            start,
+            tap_at(*controls["pause"]),
+            [
+                capture_command(before),
+                f"input touchscreen swipe {x} {y} {x} {y} 700 & swipe_pid=$!",
+                "sleep 0.38",
+                capture_command(during),
+                'wait "$swipe_pid"',
+                "sleep 0.13",
+                capture_command(after),
+            ],
+        )
+        images = []
+        for frame in (before, during, after):
+            path = self.out / f"{frame}.png"
+            adb("pull", f"{DEVICE_ROOT}/{frame}.png", str(path))
+            with Image.open(path) as image:
+                images.append(button_contrast(image, x, y, radius))
+        paused = self.paused(f"{name}-pause")
+        evidence = {
+            "center_px": [x, y],
+            "duration_ms": 700,
+            "idle_held_released_luminance_delta": images,
+            "press_and_release_visible": min(images[0], images[2]) - images[1] >= 5,
+        }
+        return paused, evidence
+
+    def rotate(self, rotation, name):
+        shell("wm", "user-rotation", "lock", str(rotation))
+
+        def matches():
+            image = self.screenshot(name)
+            return (image.width > image.height) == bool(rotation)
+
+        wait_for(f"display rotation {rotation}", matches)
+        return self.paused(name)
+
+    def run(self):
+        with self.apk.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        require(digest == APK_SHA256, f"Unexpected APK SHA-256: {digest}")
+        self.report["apk_sha256"] = digest
+        self.report["android_api"] = int(shell("getprop", "ro.build.version.sdk"))
+        require(self.report["android_api"] in {35, 36}, "Expected Android API 35 or 36")
+        require(shell("getprop", "ro.kernel.qemu") == "1", "Expected an Android emulator")
+        shell("mkdir", "-p", DEVICE_ROOT)
+        adb("logcat", "-c")
+        self.logs_started = True
+        installed = adb("install", str(self.apk), timeout=75).decode().strip()
+        require("Success" in installed, installed)
+        info = shell("dumpsys", "package", PACKAGE)
+        (self.out / "package.txt").write_text(info + "\n", encoding="utf-8")
+        require("versionName=12.2.0" in info and re.search(r"versionCode=3\b", info), "Wrong installed package version")
+        require(not re.search(r"\bDEBUGGABLE\b", info), "Installed app is debuggable")
+        self.passed()
+
+        self.stage = "online-launch-canvas"
+        wait_for("connected emulator", lambda: active_network() not in {"none", "null"})
+        self.rotate_setup = True
+        shell("wm", "fixed-to-user-rotation", "enabled")
+        shell("wm", "user-rotation", "lock", "0")
+        self.launch()
+        menu = self.menu("menu-launch")
+        image = self.screenshot("menu-launch")
+        require(image.height > image.width, "Initial display is not portrait")
+        # This region contains the slope and mountain layers away from the menu.
+        region = image.convert("RGB").crop((image.width * 4 // 5, image.height // 3,
+                                            image.width * 19 // 20, image.height * 4 // 5))
+        color_count = len(region.quantize(colors=32).getcolors())
+        require(color_count >= 12, f"Scene context looks blank: {color_count} sampled colors")
+        controls = game_controls(menu)
+        self.passed({"image_size": [image.width, image.height], "scene_color_bins": color_count})
+
+        self.stage = "help"
+        shell(tap_command(find(menu, HELP, button=True)))
+        help_tree = self.ui("help-open", lambda tree: find(tree, "Четыре кнопки · весь склон") is not None
+                            and find(tree, "Закрыть справку", button=True) is not None)
+        self.screenshot("help-open")
+        shell(tap_command(find(help_tree, "Закрыть справку", button=True)))
+        self.menu("help-closed")
+        self.passed()
+
+        self.stage = "menu-realism-default-toggle-and-persistence"
+        enabled = self.realism("menu-realism-default-on", True)
+        shell(tap_command(ET.Element("node", enabled)))
+        disabled = self.realism("menu-realism-off", False)
+        self.launch(fresh=True)
+        self.menu("menu-relaunched-off")
+        persisted = self.realism("menu-realism-persisted-off", False)
+        self.passed({"default": enabled, "disabled": disabled, "persisted": persisted})
+
+        self.stage = "start-and-pause-button"
+        menu = self.menu("menu-before-ride")
+        require(find(menu, "Ехать", button=True) is not None, "Fresh installation did not show Ехать")
+        self.drive(find(menu, "Ехать", button=True), tap_at(*controls["pause"]), [capture_command("ride")])
+        adb("pull", f"{DEVICE_ROOT}/ride.png", str(self.out / "ride.png"))
+        paused = self.paused("pause-button")
+        self.passed()
+
+        self.stage = "pause-realism-toggle-and-menu-sync"
+        before = self.realism("pause-realism-off", False)
+        shell(tap_command(ET.Element("node", before)))
+        enabled = self.realism("pause-realism-on", True)
+        shell(tap_command(find(paused, "Главное меню", button=True)))
+        self.menu("menu-from-pause")
+        synced = self.realism("menu-realism-synced-on", True)
+        self.launch(fresh=True)
+        self.menu("menu-relaunched-on")
+        persisted = self.realism("menu-realism-persisted-on", True)
+        self.passed({"pause_before": before, "pause_after": enabled, "menu_after": synced,
+                     "menu_persisted": persisted})
+
+        self.stage = "touchscreen-holds"
+        menu = self.menu("menu-before-controls")
+        paused, ollie = self.hold("ollie", find(menu, *START, button=True), controls)
+        paused, left = self.hold("left", find(paused, "Сначала", button=True), controls)
+        paused, right = self.hold("right", find(paused, "Сначала", button=True), controls)
+        input_evidence = {"ollie": ollie, "left": left, "right": right}
+        self.report["checks"][self.stage] = input_evidence
+        if all(evidence["press_and_release_visible"] for evidence in input_evidence.values()):
+            self.passed(input_evidence)
+
+        self.stage = "ollie-tap-and-android-back"
+        x, y, _ = controls["ollie"]
+        self.drive(find(paused, "Сначала", button=True), "input keyevent KEYCODE_BACK",
+                   [tap_at(x, y), "sleep 0.20", capture_command("ollie-tap")])
+        adb("pull", f"{DEVICE_ROOT}/ollie-tap.png", str(self.out / "ollie-tap.png"))
+        paused = self.paused("pause-after-android-back")
+        self.passed({"tap_sent_at_px": [x, y], "back_pause_observed": True})
+
+        self.stage = "home-and-return-paused"
+        pid = shell("pidof", PACKAGE)
+        self.drive(find(paused, RESUME, button=True), "input keyevent KEYCODE_HOME")
+        wait_for("launcher after Home", lambda: any(
+            "topResumedActivity=" in line and "launcher" in line.casefold()
+            for line in shell("dumpsys", "activity", "activities").splitlines()
+        ))
+        self.screenshot("home")
+        self.launch()
+        self.paused("paused-after-home")
+        require(shell("pidof", PACKAGE) == pid, "Home and return changed application process")
+        self.passed()
+
+        self.stage = "landscape-and-portrait"
+        self.rotate(1, "paused-landscape")
+        self.rotate(0, "paused-portrait")
+        require(shell("pidof", PACKAGE) == pid, "Rotation changed application process")
+        self.passed()
+
+        self.stage = "offline-cold-launch-and-network-restore"
+        self.network_changed = True
+        shell("svc", "wifi", "disable")
+        shell("svc", "data", "disable")
+        wait_for("loss of default network", lambda: active_network() in {"none", "null"})
+        self.launch(fresh=True)
+        menu = self.menu("menu-offline")
+        self.screenshot("menu-offline")
+        self.drive(find(menu, *START, button=True), "input keyevent KEYCODE_BACK")
+        paused = self.paused("pause-offline")
+        require(active_network() in {"none", "null"}, "Network came back during the offline run")
+        self.restore_network()
+        network = wait_for("restored default network",
+                           lambda: net if (net := active_network()) not in {"none", "null"} else None)
+        self.paused("pause-after-network-restore")
+        shell(tap_command(find(paused, "Главное меню", button=True)))
+        self.menu("menu-after-network-restore")
+        self.screenshot("menu-after-network-restore")
+        self.passed({"offline_default_network": None, "restored_default_network": network})
+
+        self.stage = "touchscreen-evidence"
+        unseen = [name for name, result in input_evidence.items() if not result["press_and_release_visible"]]
+        require(not unseen, f"Pressed and released appearance was inconclusive for: {', '.join(unseen)}")
+
+    def restore_network(self):
+        shell("svc", "wifi", "enable")
+        shell("svc", "data", "enable")
+        self.network_changed = False
+
+    def finish(self):
+        cleanup_errors = []
+        cleanup = []
+        if self.logs_started:
+            cleanup.append(lambda: (self.out / "logcat.txt").write_bytes(
+                adb("logcat", "-d", "-v", "threadtime", "-t", "5000", timeout=30)
+            ))
+        if self.network_changed:
+            cleanup.append(self.restore_network)
+        if self.rotate_setup:
+            cleanup.append(lambda: shell("wm", "fixed-to-user-rotation", "default"))
+            cleanup.append(lambda: shell("wm", "user-rotation", "free"))
+        for action in cleanup:
+            try:
+                action()
+            except Exception as error:
+                cleanup_errors.append(str(error))
+        if cleanup_errors:
+            self.report["artifact_or_cleanup_errors"] = cleanup_errors
+            self.report["result"] = "failed"
+        (self.out / "report.json").write_text(
+            json.dumps(self.report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--out", type=Path, default=Path("qa-results"))
+    args = parser.parse_args()
+    smoke = Smoke(args.apk, args.out)
+    try:
+        smoke.run()
+        smoke.report["result"] = "passed"
+    except Exception as error:
+        smoke.report.update(result="failed", failed_stage=smoke.stage, error=str(error))
+        print(f"FAIL {smoke.stage}: {error}", file=sys.stderr, flush=True)
+        try:
+            smoke.screenshot("failure")
+        except Exception as screenshot_error:
+            smoke.report["failure_screenshot_error"] = str(screenshot_error)
+    finally:
+        smoke.finish()
+    return 0 if smoke.report["result"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
