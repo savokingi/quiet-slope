@@ -296,7 +296,12 @@ class Smoke:
         shell("mkdir", "-p", DEVICE_ROOT)
         adb("logcat", "-c")
         self.logs_started = True
-        installed = adb("install", str(self.apk), timeout=75).decode().strip()
+        (self.out / "device-fingerprint.txt").write_text(shell("getprop", "ro.build.fingerprint") + "\n", encoding="utf-8")
+        (self.out / "webview-provider.txt").write_text(shell("dumpsys", "webviewupdate") + "\n", encoding="utf-8")
+        wait_for("unlocked Android user", lambda: "RUNNING_UNLOCKED" in shell("dumpsys", "user"), timeout=180)
+        shell("input", "keyevent", "KEYCODE_WAKEUP")
+        shell("wm", "dismiss-keyguard")
+        installed = adb("install", "--no-streaming", str(self.apk), timeout=300).decode().strip()
         require("Success" in installed, installed)
         info = shell("dumpsys", "package", PACKAGE)
         (self.out / "package.txt").write_text(info + "\n", encoding="utf-8")
