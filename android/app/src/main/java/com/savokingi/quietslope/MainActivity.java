@@ -5,8 +5,10 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.ViewGroup.LayoutParams;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
@@ -43,6 +45,7 @@ public final class MainActivity extends ComponentActivity {
 
     private FrameLayout gameRoot;
     private WebView gameView;
+    private Insets displayCutoutInsets = Insets.NONE;
     private InterstitialAds ads;
     private AlertDialog exitDialog;
     private boolean resumed;
@@ -53,15 +56,20 @@ public final class MainActivity extends ComponentActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams attributes = getWindow().getAttributes();
+            attributes.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(attributes);
+        }
 
         gameRoot = new FrameLayout(this);
         gameRoot.setBackgroundColor(getColor(R.color.surface));
         ViewCompat.setOnApplyWindowInsetsListener(gameRoot, (view, windowInsets) -> {
-            Insets padding = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
-                    | WindowInsetsCompat.Type.displayCutout()
-                    | WindowInsetsCompat.Type.mandatorySystemGestures());
-            view.setPadding(padding.left, padding.top, padding.right, padding.bottom);
-            return WindowInsetsCompat.CONSUMED;
+            displayCutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
+            applyDisplayCutoutInsets();
+            return windowInsets;
         });
 
         ads = new InterstitialAds(this, this::emitAdState);
@@ -98,6 +106,11 @@ public final class MainActivity extends ComponentActivity {
         settings.setSupportMultipleWindows(false);
         settings.setMediaPlaybackRequiresUserGesture(true);
         settings.setTextZoom(100);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(false);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
 
         WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this)).build();
@@ -141,6 +154,7 @@ public final class MainActivity extends ComponentActivity {
             public void onPageFinished(WebView webView, String url) {
                 if (webView == gameView && isGameDocument(Uri.parse(url))) {
                     pageReady = true;
+                    applyDisplayCutoutInsets();
                     emitHostState(resumed ? "resume" : "pause");
                 }
             }
@@ -171,6 +185,21 @@ public final class MainActivity extends ComponentActivity {
         } catch (ActivityNotFoundException error) {
             Toast.makeText(this, R.string.no_browser, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void applyDisplayCutoutInsets() {
+        if (gameView == null || !pageReady) {
+            return;
+        }
+
+        // Older WebViews don't forward display cutouts into CSS safe-area values.
+        gameView.evaluateJavascript("(() => {"
+                + "const style = document.documentElement.style, scale = window.devicePixelRatio || 1;"
+                + "style.setProperty('--android-safe-top', " + displayCutoutInsets.top + " / scale + 'px');"
+                + "style.setProperty('--android-safe-right', " + displayCutoutInsets.right + " / scale + 'px');"
+                + "style.setProperty('--android-safe-bottom', " + displayCutoutInsets.bottom + " / scale + 'px');"
+                + "style.setProperty('--android-safe-left', " + displayCutoutInsets.left + " / scale + 'px');"
+                + "})()", null);
     }
 
     private void hideSystemBars() {

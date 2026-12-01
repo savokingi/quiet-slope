@@ -124,38 +124,52 @@ def active_network():
     return match[1]
 
 
+def webview_bounds(tree):
+    view = next((node for node in tree.iter("node")
+                 if node.get("package") == PACKAGE
+                 and node.get("class") == "android.webkit.WebView" and bounds(node)), None)
+    require(view is not None, "No bounded WebView in the hierarchy")
+    return bounds(view)
+
+
+def require_full_display(tree, image):
+    actual = webview_bounds(tree)
+    expected = (0, 0, image.width, image.height)
+    require(image.width > image.height, "App display is not landscape")
+    require(tuple(actual) == expected, f"WebView does not fill display: {actual}, expected {expected}")
+    return {"display_px": [image.width, image.height], "webview_bounds": list(actual)}
+
+
 def game_controls(tree):
-    # The HUD updates continuously. Use the actual WebView bounds and the
-    # release CSS geometry for this portrait emulator instead of waiting for
-    # UI Automator's idle timeout halfway down the first slope.
-    view = next(
-        (node for node in tree.iter("node") if node.get("package") == PACKAGE
-         and node.get("class") == "android.webkit.WebView" and bounds(node)),
-        None,
-    )
-    require(view is not None, "No bounded WebView in the menu hierarchy")
-    left, top, right, bottom = bounds(view)
+    # Match styles.css landscape rules; the WebView must fill the display.
+    left, top, right, bottom = webview_bounds(tree)
     scale = int(shell("wm", "density").splitlines()[-1].split()[-1]) / 160
-    width = (right - left) / scale
-    require(300 <= width <= 600 and bottom - top > right - left, f"Unexpected portrait WebView width: {width:g} CSS px")
-    compact = width <= 360
-    margin = 12 if compact else 18
-    lean = 57 if compact else 66
-    jump_width = 70 if compact else 82
-    jump_radius = 32 if compact else 40
-    grind_width = 62 if compact else 68
-    grind_radius = 29 if compact else 32
-    action_gap = 7 if compact else 8
-    caption_and_bottom = 48
+    width, height = (right - left) / scale, (bottom - top) / scale
+    require(left == top == 0 and width > height and width > 360,
+            f"Unexpected landscape WebView: {width:g} x {height:g} at {left},{top}")
+    mobile, short = width <= 600, height <= 530
+    margin = 18 if mobile else 24
+    lean = 67 if short else 66 if mobile else 78
+    jump_radius = (75 if short else 80 if mobile else 78) / 2
+    jump_width = 82 if mobile else 96
+    grind_width, grind_radius = (68, 32) if mobile else (78, 36)
+    action_gap = 8 if mobile else 12
+    lean_gap = 10 if mobile else 14
+    # Caption line-height is normal: 12px Segoe UI => ~14.4px in short landscape.
+    caption_and_bottom = 13 + 5 + 14.4 if short else (24 if mobile else 20) + (9 if mobile else 8) + 15.6
+    pause_left, pause_top = (17, 10) if mobile else (25, 10 if short else 20)
+    pause_width = 40 if short else 38 if mobile else 44
+    pause_height = 40 if short or mobile else 44
     return {
-        "pause": (round(left + 36 * scale), round(top + 34 * scale)),
+        "pause": (round((pause_left + pause_width / 2) * scale),
+                  round((pause_top + pause_height / 2) * scale)),
         "ollie": (round(right - (margin + jump_width / 2) * scale),
                   round(bottom - (caption_and_bottom + jump_radius) * scale), jump_radius * scale),
         "grind": (round(right - (margin + jump_width + action_gap + grind_width / 2) * scale),
                   round(bottom - (caption_and_bottom + grind_radius) * scale), grind_radius * scale),
-        "left": (round(left + (margin + lean / 2) * scale),
+        "left": (round((margin + lean / 2) * scale),
                  round(bottom - (caption_and_bottom + lean / 2 + 20) * scale), lean / 2 * scale),
-        "right": (round(left + (margin + lean * 1.5 + (8 if compact else 10)) * scale),
+        "right": (round((margin + lean * 1.5 + lean_gap) * scale),
                   round(bottom - (caption_and_bottom + lean / 2) * scale), lean / 2 * scale),
     }
 
@@ -195,6 +209,7 @@ class Smoke:
         }
         self.stage = "setup"
         self.rotate_setup = False
+        self.report["not_covered"] = ["Real two-pointer pinch injection", "Reverse landscape sensor rotation"]
         self.network_changed = False
         self.logs_started = False
 
@@ -245,14 +260,21 @@ class Smoke:
             raise
 
     def menu(self, name):
-        return self.ui(name, lambda tree: find(tree, *START, button=True) is not None
+        tree = self.ui(name, lambda tree: find(tree, *START, button=True) is not None
                        and find(tree, HELP, button=True) is not None)
+        self.full_display(name, tree)
+        return tree
 
     def paused(self, name):
         tree = self.ui(name, lambda tree: find(tree, PAUSE) is not None
                        and find(tree, RESUME, button=True) is not None)
-        self.screenshot(name)
+        self.full_display(name, tree)
         return tree
+
+    def full_display(self, name, tree):
+        detail = require_full_display(tree, self.screenshot(name))
+        self.report.setdefault("full_display_checkpoints", {})[name] = detail
+        return detail
 
     def realism(self, name, enabled):
         def matches(tree):
@@ -320,16 +342,6 @@ class Smoke:
         }
         return paused, evidence
 
-    def rotate(self, rotation, name):
-        shell("wm", "user-rotation", "lock", str(rotation))
-
-        def matches():
-            image = self.screenshot(name)
-            return (image.width > image.height) == bool(rotation)
-
-        wait_for(f"display rotation {rotation}", matches)
-        return self.paused(name)
-
     def run(self):
         with self.apk.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -363,7 +375,7 @@ class Smoke:
         info = shell("dumpsys", "package", PACKAGE)
         (self.out / "package.txt").write_text(info + "\n", encoding="utf-8")
         installed_name = re.search(r"^[ \t]*versionName=(\S+)[ \t\r]*$", info, re.MULTILINE)
-        installed_code = re.search(r"^[ \t]*versionCode=([0-9]+)(?:[ \t]|$)", info, re.MULTILINE)
+        installed_code = re.search(r"^[ \t]*versionCode=([0-9]+)(?:[ \t\r]|$)", info, re.MULTILINE)
         self.report["version"] = installed_name[1] if installed_name else None
         self.report["version_code"] = int(installed_code[1]) if installed_code else None
         require(self.report["version"] == self.expected_version
@@ -377,12 +389,16 @@ class Smoke:
         self.stage = "online-launch-canvas"
         wait_for("connected emulator", lambda: active_network() not in {"none", "null"}, timeout=120)
         self.rotate_setup = True
-        shell("wm", "fixed-to-user-rotation", "enabled")
+        shell("wm", "fixed-to-user-rotation", "disabled")
         shell("wm", "user-rotation", "lock", "0")
+        def launcher_is_portrait():
+            launcher = self.screenshot("natural-portrait-before-launch")
+            return launcher.height > launcher.width
+        wait_for("natural portrait launcher before app launch", launcher_is_portrait)
         self.launch()
         menu = self.menu("menu-launch")
         image = self.screenshot("menu-launch")
-        require(image.height > image.width, "Initial display is not portrait")
+        require(image.width > image.height, "App did not choose landscape from portrait launcher")
         # This region contains the slope and mountain layers away from the menu.
         region = image.convert("RGB").crop((image.width * 4 // 5, image.height // 3,
                                             image.width * 19 // 20, image.height * 4 // 5))
@@ -462,10 +478,11 @@ class Smoke:
         require(shell("pidof", PACKAGE) == pid, "Home and return changed application process")
         self.passed()
 
-        self.stage = "landscape-and-portrait"
-        self.rotate(1, "paused-landscape")
-        self.rotate(0, "paused-portrait")
-        require(shell("pidof", PACKAGE) == pid, "Rotation changed application process")
+        self.stage = "landscape-after-cold-relaunch"
+        self.launch(fresh=True)
+        menu = self.menu("menu-landscape-relaunched")
+        self.drive(find(menu, *START, button=True), "input keyevent KEYCODE_BACK")
+        self.paused("paused-landscape-relaunched")
         self.passed()
 
         self.stage = "offline-cold-launch-and-network-restore"
