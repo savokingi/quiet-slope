@@ -1,5 +1,6 @@
 // Distribution services stay outside the physics and renderer. The ordinary
 // web build never initializes an advertising or portal SDK.
+const INTERSTITIAL_INTERVAL_SECONDS=10*60;
 export class GamePlatform {
   constructor({env=globalThis,mode,now=()=>Date.now(),setTimer=(callback,ms)=>globalThis.setTimeout(callback,ms),clearTimer=id=>globalThis.clearTimeout(id)}={}) {
     this.env=env;this.events=env.window||env;this.document=env.document;
@@ -8,7 +9,7 @@ export class GamePlatform {
     this.sdk=null;this.safeStorage=null;this.language='ru';this.detectedLanguage='ru';
     this.initialized=this.mode!=='yandex';this.blocks=new Set();this.listeners=new Set();
     this.requestedGameplay=false;this.running=false;this.readySent=false;
-    this.playSeconds=0;this.completedRides=0;this.lastAdSeconds=0;this.lastAdRide=0;this.ad=null;this.adSequence=0;
+    this.playSeconds=0;this.lastAdSeconds=0;this.ad=null;this.adSequence=0;
     this.storage={
       getItem:key=>(this.safeStorage||this.env.localStorage).getItem(key),
       setItem:(key,value)=>(this.safeStorage||this.env.localStorage).setItem(key,value),
@@ -63,7 +64,6 @@ export class GamePlatform {
     try{this.sdk?.features?.LoadingAPI?.ready();}catch{ /* The game is already usable. */ }
   }
   tick(dt){if(this.running&&Number.isFinite(dt)&&dt>0)this.playSeconds+=Math.min(dt,.125);}
-  completeRide(){this.completedRides++;}
 
   nativeBridge(){return this.env.QuietSlopeAndroid||this.events.QuietSlopeAndroid;}
   canShowInterstitial(){
@@ -74,13 +74,13 @@ export class GamePlatform {
     return false;
   }
   shouldShowInterstitial(){
-    return !this.blocked&&!this.ad&&this.completedRides-this.lastAdRide>=3
-      &&this.playSeconds-this.lastAdSeconds>=90&&this.canShowInterstitial();
+    return !this.requestedGameplay&&!this.blocked&&!this.ad
+      &&this.playSeconds-this.lastAdSeconds>=INTERSTITIAL_INTERVAL_SECONDS&&this.canShowInterstitial();
   }
 
   showInterstitial(){
     if(!this.shouldShowInterstitial())return Promise.resolve({shown:false,reason:'not-due'});
-    this.lastAdSeconds=this.playSeconds;this.lastAdRide=this.completedRides;
+    this.lastAdSeconds=this.playSeconds;
     return new Promise(resolve=>{
       const id=`qs-${++this.adSequence}`;
       const finish=(shown,reason)=>{

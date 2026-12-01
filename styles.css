@@ -12,7 +12,7 @@ svg{stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:roun
 #game{position:fixed;left:var(--game-left,0px);top:var(--game-top,0px);isolation:isolate;width:var(--game-width,100%);height:100%;height:100dvh;height:var(--game-height,100dvh);overflow:hidden;user-select:none;-webkit-user-select:none}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .topbar{position:absolute;z-index:3;top:max(20px,env(safe-area-inset-top));left:max(25px,env(safe-area-inset-left));right:max(25px,env(safe-area-inset-right));display:flex;align-items:center;justify-content:space-between;gap:20px;color:var(--ink)}
-.brand{font-size:12px;font-weight:650;letter-spacing:3px}
+.brand{font-size:12px;font-weight:650;letter-spacing:2px;line-height:1.3}
 nav{display:flex;align-items:center;gap:8px}
 .utility{border:0;width:44px;height:44px;border-radius:50%;background:#ecfcff36;display:grid;place-items:center;font-size:23px;font-weight:400}
 .utility:hover{background:#effcff70}.utility svg{width:21px;height:21px}
@@ -68,7 +68,7 @@ dialog{position:fixed;left:calc(var(--game-left,0px) + var(--game-width,100vw)/2
  .controls{bottom:max(13px,env(safe-area-inset-bottom))}.pad{width:69px;height:58px;border-radius:13px}.jump-pad{width:72px;height:72px;border-radius:50%}.control-caption{margin-top:5px;font-size:12px}.message{top:19%;font-size:14px}.air-time{top:62px}
  .sheet h2{font-size:27px;margin-bottom:16px}.sheet>.primary,.sheet>.secondary{display:inline-block;min-width:155px;margin:8px 5px}
 }
-@media(max-width:360px){.brand{max-width:70px;line-height:1.5}.menu{top:18%}h1{font-size:38px}.pad{width:61px;height:64px}.jump-pad{width:74px;height:74px}}
+@media(max-width:360px){.brand{max-width:110px;line-height:1.3}.menu{top:18%}h1{font-size:38px}.pad{width:61px;height:64px}.jump-pad{width:74px;height:74px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 /* Keep the mobile ride view as quiet as the video reference. */

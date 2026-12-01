@@ -7,14 +7,14 @@ plugins {
 def webAssets = rootProject.file('../dist/android')
 def gameVersion = new JsonSlurper().parse(rootProject.file('../package.json')).version
 def versionCodeText = providers.gradleProperty('ANDROID_VERSION_CODE')
-        .orElse(providers.environmentVariable('ANDROID_VERSION_CODE')).getOrElse('1')
+        .orElse(providers.environmentVariable('ANDROID_VERSION_CODE')).getOrElse('2')
 def releaseVersionCode = versionCodeText.isInteger() ? versionCodeText.toInteger() : 0
 if (releaseVersionCode < 1 || releaseVersionCode > 2_100_000_000) {
     throw new GradleException('ANDROID_VERSION_CODE must be between 1 and 2100000000.')
 }
 
 def releaseAdUnitId = providers.gradleProperty('YANDEX_INTERSTITIAL_AD_UNIT_ID')
-        .orElse(providers.environmentVariable('YANDEX_INTERSTITIAL_AD_UNIT_ID')).getOrElse('').trim()
+        .orElse(providers.environmentVariable('YANDEX_INTERSTITIAL_AD_UNIT_ID')).getOrElse('R-M-20552492-1').trim()
 def validReleaseAdUnitId = releaseAdUnitId ==~ /R-M-[0-9]+-[0-9]+/
 
 def signingVariables = ['QUIET_SLOPE_KEYSTORE', 'QUIET_SLOPE_KEY_ALIAS',

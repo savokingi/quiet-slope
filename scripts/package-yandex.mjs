@@ -7,7 +7,7 @@ if(!html.includes(Buffer.from('src="/sdk.js"'))||!html.includes(Buffer.from('con
 if(html.length>100*1024*1024)throw new Error('Yandex archive exceeds its uncompressed size limit');
 const archive=createZip([{name:'index.html',data:html}]);
 await mkdir(new URL('releases/',root),{recursive:true});
-const name=`quiet-slope-${version}-yandex-games.zip`;
+const name=`snowboard-xtreme-${version}-yandex-games.zip`;
 await writeFile(new URL('releases/'+name,root),archive);
 await writeFile(new URL('releases/yandex-build.json',root),JSON.stringify({version,archive:name,files:['index.html'],bytes:archive.length,sha256:createHash('sha256').update(archive).digest('hex')},null,2)+'\n');
 console.log(`Created releases/${name} (${archive.length} bytes).`);

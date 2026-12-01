@@ -24,5 +24,5 @@ for(const file of ['manifest.webmanifest','icons','game.js','input.js','audio.js
 const version=createHash('sha256').update(output).digest('hex').slice(0,12);
 await writeFile(new URL('./dist/sw.js',import.meta.url),(await read('sw.js')).replace(/PREFIX \+ 'v\d+'/,`PREFIX + '${version}'`));
 const standalone = output.replace(/<link rel="(?:manifest|icon|apple-touch-icon)"[^>]*>/g,'');
-await writeFile(new URL('./Тихий склон.html', import.meta.url), standalone);
-console.log('Built installable PWA in dist/ and standalone Тихий склон.html.');
+await writeFile(new URL('./Snowboard Xtreme.html', import.meta.url), standalone);
+console.log('Built installable PWA in dist/ and standalone Snowboard Xtreme.html.');

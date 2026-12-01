@@ -305,7 +305,6 @@ function handleEvents(){
     }
     if((event.type==='body-impact'||event.type==='board-impact')&&soundOn&&event.impact>2&&clock-lastCrashSound>.18){audio.crash(event.impact);lastCrashSound=clock;}
     if(event.type==='crash'){
-      platform.completeRide();
       const best=saveRecord();finishRide();updateMissions();$('record-label').textContent=best?'НОВЫЙ РЕКОРД':'ЕЩЁ ОДИН СПУСК';
       $('result-distance').textContent=Math.floor(physics.distance);$('result-score').textContent=physics.score;
       const bodyNames={head:'Голова',torso:'Корпус',hood:'Плечо',backpack:'Спина',leg:'Нога',knee:'Колено',arm:'Рука',elbow:'Локоть',hand:'Кисть'};
@@ -415,7 +414,7 @@ function openInstallGuide(){
   const steps=appleTouch?[
     'Открой эту страницу в Safari и нажми «Поделиться» в меню браузера.',
     'Выбери «На экран Домой». Если есть переключатель запуска как веб-приложения, оставь его включённым.',
-    'Нажми «Добавить», затем открой «Тихий склон» с новой иконки.',
+    'Нажми «Добавить», затем открой Snowboard Xtreme с новой иконки.',
     'Для широкого обзора поверни iPhone горизонтально.'
   ]:['Открой меню браузера.','Выбери «Установить приложение» или «Добавить на главный экран».','Запускай игру с созданной иконки.'];
   $('install-steps').replaceChildren(...steps.map(text=>{const item=document.createElement('li');item.textContent=text;return item;}));

@@ -1,0 +1,5 @@
+{
+  "tool": "built-in image_gen",
+  "titleEdit": "Edit this existing game splash illustration. Change ONLY the title typography in the left half from the Russian title to the new exact game name, two lines: \"SNOWBOARD\" then \"XTREME\". Remove all the old Cyrillic letters cleanly and restore the mountain forest background behind them; no ghost lettering. Use refined bold slightly condensed italic geometric sans-serif, warm ivory, exceptionally legible. Fit the longer word SNOWBOARD comfortably in the left title area (smaller upper line if necessary) and make XTREME the stronger larger second line. Keep generous safe margins so the title remains fully visible in an 800x470 center crop. Do not overlap the snowboarder. Preserve the existing snowboarder's solid dark silhouette, anatomy, grab pose, board, sun, snow plume, mountains, forests, amber lighting, original wide aspect ratio and overall composition. No other words, no logo, no added UI, no watermark.",
+  "cleanup": "Remove only the floating ivory crescent/breve above SNOWBOARD; preserve the exact title SNOWBOARD / XTREME and the entire illustration."
+}

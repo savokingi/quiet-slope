@@ -11,7 +11,7 @@ function fixture(mode='yandex'){
   const env={window:events,document:{hidden:false,documentElement:{dataset:{}}},localStorage:storage,YaGames:{init:async()=>sdk}};
   const platform=new GamePlatform({mode,env,setTimer:fn=>{timers.set(++sequence,fn);return sequence;},clearTimer:id=>timers.delete(id)});
   const dispatch=(name,detail)=>{const event=new Event(name);event.detail=detail;events.dispatchEvent(event);};
-  const qualify=()=>{platform.setGameplay(true);for(let i=0;i<721;i++)platform.tick(.125);for(let i=0;i<3;i++)platform.completeRide();};
+  const qualify=()=>{platform.setGameplay(true);for(let i=0;i<4800;i++)platform.tick(.125);platform.setGameplay(false);};
   return {platform,env,sdk,calls,hooks,timers,storage,dispatch,qualify,get callbacks(){return callbacks;}};
 }
 
@@ -48,12 +48,35 @@ test('suspension reasons compose and gameplay markers are idempotent',async()=>{
   assert.deepEqual(states,[false,true,false]);assert.deepEqual(f.calls,['start','stop','start','stop']);
 });
 
-test('ads require both three completed rides and 90 seconds of active gameplay',async()=>{
-  const f=fixture();await f.platform.initialize();for(let i=0;i<3;i++)f.platform.completeRide();
-  assert.equal(f.platform.shouldShowInterstitial(),false);f.platform.setGameplay(true);
-  f.platform.setSuspended('focus',true);f.platform.tick(1000);assert.equal(f.platform.playSeconds,0);
-  f.platform.setSuspended('focus',false);for(let i=0;i<719;i++)f.platform.tick(.125);
-  assert.equal(f.platform.shouldShowInterstitial(),false);f.platform.tick(.125);assert.equal(f.platform.shouldShowInterstitial(),true);
+test('ads become due at 600 active seconds and wait for a break, without a ride-count requirement',async()=>{
+  const f=fixture();await f.platform.initialize();assert.equal(f.platform.shouldShowInterstitial(),false);
+  f.platform.setGameplay(true);for(let i=0;i<4799;i++)f.platform.tick(.125);
+  f.platform.setGameplay(false);assert.equal(f.platform.shouldShowInterstitial(),false);
+  f.platform.setGameplay(true);f.platform.tick(.125);
+  assert.equal(f.platform.playSeconds,600);assert.equal(f.platform.shouldShowInterstitial(),false,'never interrupt an active ride');
+  f.platform.setGameplay(false);assert.equal(f.platform.shouldShowInterstitial(),true);
+});
+
+test('menus, pauses, background and opened ads do not count toward the ten-minute interval',async()=>{
+  const f=fixture();await f.platform.initialize();
+  for(let i=0;i<4800;i++)f.platform.tick(.125);assert.equal(f.platform.playSeconds,0);
+  f.platform.setGameplay(true);f.platform.setSuspended('focus',true);
+  for(let i=0;i<4800;i++)f.platform.tick(.125);assert.equal(f.platform.playSeconds,0);
+  f.platform.setSuspended('focus',false);f.qualify();const result=f.platform.showInterstitial();f.callbacks.onOpen();
+  for(let i=0;i<4800;i++)f.platform.tick(.125);assert.equal(f.platform.playSeconds,600);
+  f.callbacks.onClose(true);await result;
+});
+
+test('active play accumulates across restarts and every ad requires another full ten minutes',async()=>{
+  const f=fixture();await f.platform.initialize();
+  for(let ride=0;ride<10;ride++){
+    f.platform.setGameplay(true);for(let i=0;i<480;i++)f.platform.tick(.125);f.platform.setGameplay(false);
+  }
+  assert.equal(f.platform.shouldShowInterstitial(),true);const result=f.platform.showInterstitial();f.callbacks.onClose(false);await result;
+  assert.equal(f.platform.shouldShowInterstitial(),false);
+  f.platform.setGameplay(true);for(let i=0;i<4799;i++)f.platform.tick(.125);f.platform.setGameplay(false);
+  assert.equal(f.platform.shouldShowInterstitial(),false);
+  f.platform.setGameplay(true);f.platform.tick(.125);f.platform.setGameplay(false);assert.equal(f.platform.shouldShowInterstitial(),true);
 });
 
 test('portal fullscreen ad pauses only while opened and closes once',async()=>{

@@ -1,6 +1,6 @@
 {
-  "name": "quiet-slope",
-  "version": "12.0.0",
+  "name": "snowboard-xtreme",
+  "version": "12.1.0",
   "private": true,
   "type": "module",
   "description": "Atmospheric silhouette snowboard game",

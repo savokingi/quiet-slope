@@ -2,7 +2,7 @@ name: Build Android and Yandex Games
 
 on:
   push:
-    branches: [codex/store-builds]
+    branches: [codex/snowboard-xtreme]
   workflow_dispatch:
 
 permissions:
@@ -45,21 +45,66 @@ jobs:
       - name: Install Android compile SDK
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Assemble installable Android test APK
+      - name: Build Android demo and unsigned release packages
         working-directory: android
-        run: bash ./gradlew --no-daemon :app:assembleDebug :app:lintDebug
-      - name: Inspect APK signature and manifest
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :app:assembleRelease :app:bundleRelease :app:lintRelease
+      - name: Verify Android labels, versions, ad units and signatures
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging android/app/build/outputs/apk/debug/app-debug.apk | head -15
+          debug_apk=android/app/build/outputs/apk/debug/app-debug.apk
+          release_apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          release_bundle=android/app/build/outputs/bundle/release/app-release.aab
+          version=$(node -p "require('./package.json').version")
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$debug_apk"
+
+          check_manifest() {
+            local badging
+            badging=$("$aapt" dump badging "$1")
+            grep -F "package: name='$2' versionCode='2' versionName='$version'" <<< "$badging"
+            grep -Fx "application-label:'Snowboard Xtreme'" <<< "$badging"
+          }
+          check_manifest "$debug_apk" com.savokingi.quietslope.debug
+          check_manifest "$release_apk" com.savokingi.quietslope
+
+          python3 - "$debug_apk" "$release_apk" "$release_bundle" <<'PY'
+          import re, sys, zipfile
+
+          debug_apk, release_apk, release_bundle = sys.argv[1:]
+          for path, manifest, dex_pattern, ad_id in [
+              (debug_apk, 'AndroidManifest.xml', r'classes\d*\.dex', 'demo-interstitial-yandex'),
+              (release_apk, 'AndroidManifest.xml', r'classes\d*\.dex', 'R-M-20552492-1'),
+              (release_bundle, 'base/manifest/AndroidManifest.xml', r'base/dex/classes\d*\.dex', 'R-M-20552492-1'),
+          ]:
+              with open(path, 'rb') as file, zipfile.ZipFile(file) as package:
+                  names = package.namelist()
+                  assert package.testzip() is None and manifest in names, f'Invalid Android package: {path}'
+                  assert any(ad_id.encode() + b'\0' in package.read(name)
+                             for name in names if re.fullmatch(dex_pattern, name)), f'Missing ad unit in {path}'
+                  if path != debug_apk:
+                      assert not any(re.fullmatch(r'META-INF/(?:[^/]+\.(?:SF|RSA|DSA|EC)|SIG-[^/]+)', name, re.I)
+                                     for name in names), f'Unexpected signing files in {path}'
+                      if path == release_apk:
+                          file.seek(package.start_dir - 16)
+                          assert file.read(16) != b'APK Sig Block 42', f'Unexpected signature block in {path}'
+          PY
+
+          mkdir -p "$RUNNER_TEMP/snowboard-xtreme"
+          cp "$debug_apk" "$RUNNER_TEMP/snowboard-xtreme/snowboard-xtreme-$version-demo.apk"
+          cp "$release_apk" "$RUNNER_TEMP/snowboard-xtreme/snowboard-xtreme-$version-unsigned.apk"
+          cp "$release_bundle" "$RUNNER_TEMP/snowboard-xtreme/snowboard-xtreme-$version-unsigned.aab"
       - uses: actions/upload-artifact@v4
         with:
-          name: quiet-slope-android-demo
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: snowboard-xtreme-android-demo
+          path: ${{ runner.temp }}/snowboard-xtreme/*-demo.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: quiet-slope-yandex-games
+          name: snowboard-xtreme-android-release-unsigned
+          path: ${{ runner.temp }}/snowboard-xtreme/*-unsigned.*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snowboard-xtreme-yandex-games
           path: |
             releases/*-yandex-games.zip
             releases/yandex-build.json
