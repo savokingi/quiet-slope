@@ -384,7 +384,7 @@ class Smoke:
         self.passed({"settings_launched": True, "webview_major": int(version[1])})
         shell("input", "keyevent", "KEYCODE_HOME")
         self.stage = "setup"
-        installed = adb("install", "--no-streaming", "-r", str(self.apk), timeout=300).decode().strip()
+        installed = adb("install", "--no-streaming", str(self.apk), timeout=300).decode().strip()
         require("Success" in installed, installed)
         info = shell("dumpsys", "package", PACKAGE)
         (self.out / "package.txt").write_text(info + "\n", encoding="utf-8")
@@ -397,7 +397,6 @@ class Smoke:
                 f"Wrong installed package version: expected {self.expected_version} "
                 f"({self.expected_version_code}), got {self.report['version']} ({self.report['version_code']})")
         require(not re.search(r"\bDEBUGGABLE\b", info), "Installed app is debuggable")
-        require(shell("pm", "clear", PACKAGE) == "Success", "Could not reset the test app to a fresh state")
         self.passed()
 
         self.stage = "online-launch-canvas"

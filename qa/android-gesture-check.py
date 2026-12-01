@@ -175,8 +175,9 @@ def main():
             capture('left-ollie-both-held')
         finally:
             send(points, 0)
-        time.sleep(0.3)
+        time.sleep(1.1)
         capture('left-ollie-released')
+        harness.shell('input', 'keyevent', 'KEYCODE_BACK')
         report['gestures']['left-ollie'] = {'identifiers': [0, 1], 'display_points': points}
         report['visual_review_required'] = ['left-ollie-both-held.png: both buttons visibly pressed',
                                             'left-ollie-released.png: both buttons released']
