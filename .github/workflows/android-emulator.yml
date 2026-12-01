@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # GitHub requires a writer token to read attachments of a private draft.
+  contents: write
 
 jobs:
   emulator:
@@ -17,6 +18,8 @@ jobs:
       QA_APK_SHA256: bc8ed0762efe20a49edb79079cf92a26583227cae41892198519fa21579578d6
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
