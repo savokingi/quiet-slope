@@ -13,7 +13,7 @@ function bootQuietSlope(platform){
 
 const $ = id => document.getElementById(id);
 const scene = $('game'), canvas = $('landscape'), ctx = canvas.getContext('2d', {alpha:false});
-const physics = new SnowPhysics({seed:214}), input = new BoardInput(), audio = new SnowAudio();
+const input = new BoardInput(), audio = new SnowAudio();
 const storage=platform.storage;
 scene.addEventListener('contextmenu',event=>event.preventDefault());
 const mix = (a,b,t) => a+(b-a)*t;
@@ -43,8 +43,10 @@ function readLocal(key,fallback=null){try{const value=storage.getItem(key);retur
 let storageNoticeShown=false;
 function writeLocal(key,value){
   try{storage.setItem(key,JSON.stringify(value));return true;}
-  catch{if(!storageNoticeShown){storageNoticeShown=true;notify('Не удалось сохранить на устройстве. Прогресс остаётся в этой сессии.',5);}return false;}
+  catch{if(!storageNoticeShown){storageNoticeShown=true;notify('Не удалось сохранить на устройстве. Изменения действуют в этой сессии.',5);}return false;}
 }
+const landingRealismKey='quiet-slope-landing-realism';
+const physics=new SnowPhysics({seed:214,landingRealism:readLocal(landingRealismKey,true)!==false});
 const progression=new RideProgression({...record,...readLocal('quiet-slope-progression-v1',{})});
 const ghostRecords={};
 const dirtyGhosts=new Set();
@@ -129,6 +131,21 @@ for(const id of ['wardrobe','result-wardrobe'])$(id).addEventListener('click',op
 for(const id of ['close-wardrobe','wardrobe-done'])$(id).addEventListener('click',()=>$('wardrobe-dialog').close());
 $('wardrobe-dialog').addEventListener('close',()=>{if(wardrobeResumes)resumeRide();wardrobeResumes=false;});
 $('ghost-toggle').addEventListener('click',()=>{ghostEnabled=!ghostEnabled;writeLocal('quiet-slope-ghost-enabled',ghostEnabled);updateMenu();});
+const realismButtons=[$('realism-menu'),$('realism-pause')];
+function updateRealismButtons(){
+  const enabled=physics.landingRealism;
+  for(const button of realismButtons){
+    button.setAttribute('aria-pressed',String(enabled));
+    button.textContent=`Реализм · ${enabled?'вкл':'выкл'}`;
+  }
+}
+for(const button of realismButtons)button.addEventListener('click',()=>{
+  if((state!=='menu'&&state!=='paused')||button.closest('[hidden]')||adBusy||platform.blocked)return;
+  physics.setLandingRealism(!physics.landingRealism);
+  updateRealismButtons();
+  writeLocal(landingRealismKey,physics.landingRealism);
+});
+updateRealismButtons();
 $('new-slope').addEventListener('click',()=>startRide({fresh:true}));
 $('missions-toggle').addEventListener('click',()=>{const open=$('missions-toggle').getAttribute('aria-expanded')!=='true';$('missions-toggle').setAttribute('aria-expanded',String(open));$('ride-missions').hidden=!open;});
 

@@ -1,5 +1,5 @@
 const PREFIX = 'quiet-slope:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'v18';
+const CACHE = PREFIX + 'v19';
 const FILES = ['./','./index.html','./game.js','./scene.js','./snow.js','./snow-renderer.js','./rider.js','./rider-pose.js','./air-motion.js','./tricks.js','./collision.js','./crash-motion.js','./obstacles.js','./terrain.js','./physics.js','./viewport.js','./input.js','./audio.js','./progression.js','./ghost.js','./platform.js','./styles.css','./manifest.webmanifest','./icons/icon.svg','./icons/icon-192.png','./icons/icon-512.png'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES.map(path=>new Request(new URL(path,self.registration.scope),{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

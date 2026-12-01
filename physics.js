@@ -56,9 +56,14 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const wrapAngle = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 export class SnowPhysics {
-  constructor({ seed = 42, profile = 'forest', hazards = true } = {}) {
+  constructor({ seed = 42, profile = 'forest', hazards = true, landingRealism = true } = {}) {
     this.hazardsEnabled=hazards;
+    this.setLandingRealism(landingRealism);
     this.reset(seed, profile);
+  }
+
+  setLandingRealism(enabled) {
+    this.landingRealism = Boolean(enabled);
   }
 
   reset(seed = this.seed, profile = this.profile) {
@@ -841,7 +846,8 @@ export class SnowPhysics {
     const frontCatchAngle=(40+3*snow.weights.powder+5*snow.weights.ice)*Math.PI/180;
     const catchAngle=frontCatchAngle*(contact.along<0?1.7:1);
     const impactFloor=2.6+snow.softness*1.5;
-    if(Math.abs(contact.along)>.46&&closing>impactFloor&&edgeError>catchAngle){
+    const catchesEdge=Math.abs(contact.along)>.46&&closing>impactFloor&&edgeError>catchAngle;
+    if(this.landingRealism&&catchesEdge){
       this._catchBoardEdge(contact,Math.max(closing,impact),contact.along<0?'tail-catch':'edge-catch');return;
     }
     const metric=Math.hypot(1,surface.slope),offset=this._massOffset();
@@ -870,7 +876,8 @@ export class SnowPhysics {
     p.grounded = true;
     p.onObstacle=false;p.grinding=false;this._landableLogs.clear();
     p.angularVelocity *= clamp(.2+error*.55+(1-snow.grip)*.18-snow.softness*.1,.12,.85);
-    p.balancePivot=edgeError>catchAngle?Math.sign(edgeRelative):0;
+    // Let the ground suspension settle a saved impact onto the whole base.
+    p.balancePivot=edgeError>catchAngle&&!catchesEdge?Math.sign(edgeRelative):0;
     p.compaction=Math.max(p.compaction,snow.softness*clamp(impact/10,0,1));
     p.crouch = Math.max(p.crouch, clamp(.34+impact*.05+snow.softness*.1,.34,.9));
     if(this._jumpHeld&&!this._charging){this._charging=true;this.jumpCharge=clamp(p.crouch/.92,0,1);}

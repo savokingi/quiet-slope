@@ -121,6 +121,15 @@ dialog{position:fixed;left:calc(var(--game-left,0px) + var(--game-width,100vw)/2
 .menu .sky-choices{position:static;margin:0 0 10px;display:flex;gap:20px}.menu .install{margin:4px 0 0}.menu .install-note{margin:0}
 .ride-option{min-height:42px;width:100%;padding:9px 12px;border:1px solid #f3ead28c;background:#12374663;border-radius:5px;color:#fff7e5;text-align:left;font-size:13px}
 .ride-option:hover{background:#1237469c}.ride-option[aria-pressed=false]{opacity:.72}.ride-note{font-size:12px;line-height:1.45;margin:6px 0 14px;max-width:235px;color:#fff4df}
+.realism-setting .ride-option{min-height:44px;background:#123746d9}
+.realism-setting .ride-option[aria-pressed=false]{opacity:1;border-style:dashed}
+.realism-setting .ride-option:hover{background:#123746}
+.realism-setting .ride-option:focus-visible{outline-offset:-4px}
+.realism-setting .ride-note{font-size:12px}
+#pause-screen{overflow-y:auto;align-items:safe center;overscroll-behavior:contain}
+#pause-screen .realism-setting{width:min(100%,240px);margin:8px auto 0}
+#pause-screen .realism-setting .ride-option{text-align:center}
+#pause-screen .realism-setting .ride-note{max-width:none;margin:6px 0 0}
 .new-slope{min-height:40px;padding:6px 0;text-align:left;font-size:12px;color:#fff3db}
 .missions-panel{position:absolute;z-index:3;left:max(20px,env(safe-area-inset-left));top:max(65px,calc(env(safe-area-inset-top) + 50px));width:174px;color:#fff7e5;text-shadow:0 1px 5px #173443b0}
 #missions-toggle{border:0;background:transparent;min-height:36px;padding:0;display:flex;align-items:center;gap:10px;width:100%;text-align:left;font-size:12px;color:inherit}
@@ -136,6 +145,8 @@ dialog{position:fixed;left:calc(var(--game-left,0px) + var(--game-width,100vw)/2
  .menu{top:84px;bottom:max(18px,env(safe-area-inset-bottom));left:24px;right:24px;width:auto;display:block;max-height:none;padding:4px 5px 14px 0}
  .menu-main{margin-bottom:15px}.ride-extras{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;padding:0}.ride-option{font-size:11px;padding:8px 9px}.ride-note{font-size:10px;margin:0 0 8px}.ride-extras #ghost-toggle{grid-column:1;grid-row:1}.ride-extras #ghost-note{grid-column:1;grid-row:2}.ride-extras #wardrobe{grid-column:2;grid-row:1}.ride-extras #progress-note{grid-column:2;grid-row:2}.new-slope{grid-column:1/-1;font-size:11px;min-height:32px}.menu-footer{margin-top:12px}.menu-copy{margin-bottom:16px}.menu .sky-choices{margin:0 0 8px}
  .missions-panel{left:max(17px,env(safe-area-inset-left));width:148px;top:max(65px,calc(env(safe-area-inset-top) + 50px))}.mission-list{gap:7px}.mission-list li{font-size:10px}#missions-toggle{font-size:11px}.mission-title small{font-size:9px}
+ .ride-extras .realism-setting{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:10px}
+ .ride-extras .realism-setting .ride-note{margin:0}
 }
 @media(orientation:landscape) and (max-height:530px){
  .menu{top:max(52px,env(safe-area-inset-top));bottom:max(10px,env(safe-area-inset-bottom));left:max(24px,calc(env(safe-area-inset-left) + 12px));right:24px;width:auto;grid-template-columns:minmax(220px,300px) minmax(170px,240px);gap:8px 32px;align-content:start}

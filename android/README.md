@@ -23,7 +23,7 @@ cd android
 ./gradlew :app:assembleRelease :app:bundleRelease :app:lintRelease
 ```
 
-Идентификатор релизной сборки `com.savokingi.quietslope`. Имя версии берётся из корневого `package.json`. Код версии по умолчанию `2`. Для следующих обновлений задавайте возрастающий `ANDROID_VERSION_CODE` через переменную окружения или Gradle-свойство.
+Идентификатор релизной сборки `com.savokingi.quietslope`. Имя версии берётся из корневого `package.json`. Код версии по умолчанию `3`. Для следующих обновлений задавайте возрастающий `ANDROID_VERSION_CODE` через переменную окружения или Gradle-свойство.
 
 Без настроек подписи Gradle создаёт `app/build/outputs/apk/release/app-release-unsigned.apk` и `app/build/outputs/bundle/release/app-release.aab`. GitHub Actions сохраняет эти файлы в артефакте `snowboard-xtreme-android-release-unsigned`. Перед загрузкой в RuStore требуется релизная подпись. Для подписанной сборки задайте четыре переменные окружения.
 
