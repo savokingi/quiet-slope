@@ -9,6 +9,13 @@ const script = definitions + '\n;{\n' + game.replace(/^import[^\n]+\r?\n/gm, '')
 let template=html.replace('name="quiet-slope-platform" content="web"',`name="quiet-slope-platform" content="${target}"`);
 if(target!=='web')template=template.replace(/<link rel="(?:manifest|icon|apple-touch-icon)"[^>]*>/g,'');
 if(target==='yandex')template=template.replace('</head>','<script src="/sdk.js"></script>\n</head>');
+if (target === 'android') {
+  template = template.replace(/(name="viewport" content="[^"]+)"/, '$1,maximum-scale=1,minimum-scale=1,user-scalable=no"');
+  template = template.replace('</head>', `<style>
+html, body { touch-action: pan-x pan-y; }
+.control-caption kbd { display: none; }
+</style>\n</head>`);
+}
 const output = template.replace('<link rel="stylesheet" href="styles.css">', `<style>${css}</style>`).replace('<script type="module" src="game.js"></script>', `<script type="module">${script.replaceAll('</script', '<\\/script')}</script>`);
 if(target!=='web'){
   const directory=target==='yandex'?'yandex-games':'android';
