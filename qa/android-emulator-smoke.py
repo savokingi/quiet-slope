@@ -141,11 +141,11 @@ def game_controls(tree):
     jump_radius = 32 if compact else 40
     caption_and_bottom = 48
     return {
-        "pause": (round(right - 36 * scale), round(top + 34 * scale)),
+        "pause": (round(left + 36 * scale), round(top + 34 * scale)),
         "ollie": (round(right - (margin + jump_width / 2) * scale),
                   round(bottom - (caption_and_bottom + jump_radius) * scale), jump_radius * scale),
         "left": (round(left + (margin + lean / 2) * scale),
-                 round(bottom - (caption_and_bottom + lean / 2) * scale), lean / 2 * scale),
+                 round(bottom - (caption_and_bottom + lean / 2 + 20) * scale), lean / 2 * scale),
         "right": (round(left + (margin + lean * 1.5 + (8 if compact else 10)) * scale),
                   round(bottom - (caption_and_bottom + lean / 2) * scale), lean / 2 * scale),
     }
