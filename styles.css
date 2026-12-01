@@ -144,9 +144,40 @@ dialog{position:fixed;left:calc(var(--game-left,0px) + var(--game-width,100vw)/2
 @media(max-width:600px) and (orientation:portrait){
  .menu{top:84px;bottom:max(18px,env(safe-area-inset-bottom));left:24px;right:24px;width:auto;display:block;max-height:none;padding:4px 5px 14px 0}
  .menu-main{margin-bottom:15px}.ride-extras{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;padding:0}.ride-option{font-size:11px;padding:8px 9px}.ride-note{font-size:10px;margin:0 0 8px}.ride-extras #ghost-toggle{grid-column:1;grid-row:1}.ride-extras #ghost-note{grid-column:1;grid-row:2}.ride-extras #wardrobe{grid-column:2;grid-row:1}.ride-extras #progress-note{grid-column:2;grid-row:2}.new-slope{grid-column:1/-1;font-size:11px;min-height:32px}.menu-footer{margin-top:12px}.menu-copy{margin-bottom:16px}.menu .sky-choices{margin:0 0 8px}
- .missions-panel{left:max(17px,env(safe-area-inset-left));width:148px;top:max(65px,calc(env(safe-area-inset-top) + 50px))}.mission-list{gap:7px}.mission-list li{font-size:10px}#missions-toggle{font-size:11px}.mission-title small{font-size:9px}
+ .mission-list{gap:5px}.mission-list li{font-size:10px}#missions-toggle{font-size:11px}.mission-title small{font-size:9px}
  .ride-extras .realism-setting{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:10px}
  .ride-extras .realism-setting .ride-note{margin:0}
+
+ /* The notice follows both columns, even when a mission or obstacle wraps. */
+ #game:not([data-state=menu]){
+  --ride-top:max(14px,env(safe-area-inset-top));
+  --ride-left:max(17px,env(safe-area-inset-left));
+  --ride-right:max(17px,env(safe-area-inset-right));
+  display:grid;
+  grid-template-columns:var(--ride-left) minmax(0,1fr) 12px minmax(0,1fr) var(--ride-right);
+  grid-template-rows:auto auto auto minmax(0,1fr);
+  align-items:start;
+ }
+ #game:not([data-state=menu]) .topbar{
+  grid-area:1/4;
+  position:static;
+  display:block;
+  margin-top:var(--ride-top);
+ }
+ #game:not([data-state=menu]) .topbar nav{position:absolute;top:var(--ride-top);left:var(--ride-left)}
+ .hud{position:static;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;gap:2px 8px;text-align:right;line-height:1.2}
+ .hud>span:has(>strong){white-space:nowrap}
+ #speed,#section-name,#surface-state,#ghost-status,.challenge{flex-basis:100%}
+ #surface-state:empty{display:none}
+ .challenge,.chain{margin-top:3px}
+ .challenge b{font-size:12px}
+ .challenge small{margin-top:1px}
+ .missions-panel{grid-area:1/2;position:static;width:auto;margin-top:calc(var(--ride-top) + 40px)}
+ #missions-toggle{min-height:32px}
+ #game:not([data-state=menu]) :is(.message,.trick){grid-column:2/5;justify-self:center;position:static;transform:none;width:min(100%,400px)}
+ #game:not([data-state=menu]) .message{grid-row:2;margin-top:8px;font-size:13px;line-height:1.35}
+ #game:not([data-state=menu]) .trick{grid-row:3;margin-top:8px}
+ .air-time,[data-chain-active=true] .air-time{left:calc(var(--ride-left) + 46px);top:calc(var(--ride-top) + 12px);right:auto;font-size:13px}
 }
 @media(orientation:landscape) and (max-height:530px){
  .menu{top:max(52px,env(safe-area-inset-top));bottom:max(10px,env(safe-area-inset-bottom));left:max(24px,calc(env(safe-area-inset-left) + 12px));right:24px;width:auto;grid-template-columns:minmax(220px,300px) minmax(170px,240px);gap:8px 32px;align-content:start}

@@ -7,7 +7,7 @@ plugins {
 def webAssets = rootProject.file('../dist/android')
 def gameVersion = new JsonSlurper().parse(rootProject.file('../package.json')).version
 def versionCodeText = providers.gradleProperty('ANDROID_VERSION_CODE')
-        .orElse(providers.environmentVariable('ANDROID_VERSION_CODE')).getOrElse('3')
+        .orElse(providers.environmentVariable('ANDROID_VERSION_CODE')).getOrElse('4')
 def releaseVersionCode = versionCodeText.isInteger() ? versionCodeText.toInteger() : 0
 if (releaseVersionCode < 1 || releaseVersionCode > 2_100_000_000) {
     throw new GradleException('ANDROID_VERSION_CODE must be between 1 and 2100000000.')

@@ -18,8 +18,12 @@ from PIL import Image
 
 PACKAGE = "com.savokingi.quietslope"
 ACTIVITY = f"{PACKAGE}/.MainActivity"
-APK_SHA256 = "bc8ed0762efe20a49edb79079cf92a26583227cae41892198519fa21579578d6"
-SOURCE_SHA = "4fc402d7d303660a3d25f67c7511b384d7677e87"
+DEFAULT_RELEASE = (
+    "bc8ed0762efe20a49edb79079cf92a26583227cae41892198519fa21579578d6",
+    "12.2.0",
+    "3",
+    "4fc402d7d303660a3d25f67c7511b384d7677e87",
+)
 DEVICE_ROOT = "/data/local/tmp/snowboard-smoke"
 START = ("Ехать", "Повторить спуск")
 HELP = "Управление"
@@ -50,7 +54,7 @@ def wait_for(description, probe, timeout=20):
     deadline = time.monotonic() + timeout
     while True:
         value = probe()
-        if value:
+        if isinstance(value, ET.Element) or value:
             return value
         if time.monotonic() >= deadline:
             raise RuntimeError(f"Timed out waiting for {description}")
@@ -139,11 +143,16 @@ def game_controls(tree):
     lean = 57 if compact else 66
     jump_width = 70 if compact else 82
     jump_radius = 32 if compact else 40
+    grind_width = 62 if compact else 68
+    grind_radius = 29 if compact else 32
+    action_gap = 7 if compact else 8
     caption_and_bottom = 48
     return {
         "pause": (round(left + 36 * scale), round(top + 34 * scale)),
         "ollie": (round(right - (margin + jump_width / 2) * scale),
                   round(bottom - (caption_and_bottom + jump_radius) * scale), jump_radius * scale),
+        "grind": (round(right - (margin + jump_width + action_gap + grind_width / 2) * scale),
+                  round(bottom - (caption_and_bottom + grind_radius) * scale), grind_radius * scale),
         "left": (round(left + (margin + lean / 2) * scale),
                  round(bottom - (caption_and_bottom + lean / 2 + 20) * scale), lean / 2 * scale),
         "right": (round(left + (margin + lean * 1.5 + (8 if compact else 10)) * scale),
@@ -169,11 +178,21 @@ def button_contrast(image, x, y, radius):
 
 
 class Smoke:
-    def __init__(self, apk, out):
-        self.apk = apk
-        self.out = out
+    def __init__(self, args):
+        self.apk = args.apk
+        self.out = args.out
+        self.expected_sha256 = args.sha256
+        self.expected_version = args.version
+        self.expected_version_code = args.version_code
         self.out.mkdir(parents=True, exist_ok=True)
-        self.report = {"package": PACKAGE, "source_sha": SOURCE_SHA, "checks": {}}
+        self.report = {
+            "package": PACKAGE,
+            "source_sha": args.source_sha,
+            "expected_apk_sha256": self.expected_sha256,
+            "expected_version": self.expected_version,
+            "expected_version_code": self.expected_version_code,
+            "checks": {},
+        }
         self.stage = "setup"
         self.rotate_setup = False
         self.network_changed = False
@@ -206,6 +225,16 @@ class Smoke:
             data = output[offset:]
             (self.out / f"{name}.xml").write_bytes(data)
             tree = ET.fromstring(data)
+            # A fresh Android profile presents this native tutorial above the
+            # first immersive app. Dismiss only its exact system OK button.
+            if any(node.get("resource-id") == "android:id/immersive_cling_title"
+                   for node in tree.iter("node")):
+                ok = next((node for node in tree.iter("node")
+                           if node.get("resource-id") == "android:id/ok" and bounds(node)), None)
+                require(ok is not None, "Fullscreen tutorial has no bounded OK button")
+                self.screenshot("android-fullscreen-tip")
+                shell(tap_command(ok))
+                return None
             return tree if condition(tree) else None
 
         try:
@@ -226,9 +255,23 @@ class Smoke:
         return tree
 
     def realism(self, name, enabled):
-        tree = self.ui(name, lambda tree: flag(find(tree, *REALISM, button=True)) is enabled)
+        def matches(tree):
+            node = find(tree, *REALISM, button=True)
+            return node is not None and flag(node) in (enabled, None)
+
+        tree = self.ui(name, matches)
         self.screenshot(name)
-        return find(tree, *REALISM, button=True).attrib
+        node = find(tree, *REALISM, button=True)
+        if flag(node) is None:
+            # WebView exposes aria-pressed to accessibility services, but the
+            # legacy UI Automator XML omits that state on ToggleButton. Keep
+            # the visible label as evidence; do not silently count it as read.
+            self.report.setdefault("visual_review_required", {})[name] = {
+                "expected_enabled": enabled,
+                "screenshot": f"{name}.png",
+                "reason": "UI Automator XML omitted the toggle state",
+            }
+        return node.attrib
 
     def launch(self, *, fresh=False):
         if fresh:
@@ -241,7 +284,7 @@ class Smoke:
     def drive(self, start, last_action, frames=()):
         # Send these actions together so host round trips and accessibility
         # queries do not let an unattended ride run into the first obstacle.
-        commands = [tap_command(start), "sleep 0.35", *frames, last_action]
+        commands = [tap_command(start), "sleep 1", *frames, last_action]
         shell("set -e; " + "; ".join(commands), timeout=25)
 
     def hold(self, name, start, controls):
@@ -252,11 +295,13 @@ class Smoke:
             tap_at(*controls["pause"]),
             [
                 capture_command(before),
-                f"input touchscreen swipe {x} {y} {x} {y} 700 & swipe_pid=$!",
-                "sleep 0.38",
+                f"trap 'input touchscreen motionevent CANCEL {x} {y}' EXIT",
+                f"input touchscreen motionevent DOWN {x} {y}",
+                "sleep 0.7",
                 capture_command(during),
-                'wait "$swipe_pid"',
-                "sleep 0.13",
+                f"input touchscreen motionevent UP {x} {y}",
+                "trap - EXIT",
+                "sleep 0.7",
                 capture_command(after),
             ],
         )
@@ -269,7 +314,7 @@ class Smoke:
         paused = self.paused(f"{name}-pause")
         evidence = {
             "center_px": [x, y],
-            "duration_ms": 700,
+            "minimum_hold_ms": 700,
             "idle_held_released_luminance_delta": images,
             "press_and_release_visible": min(images[0], images[2]) - images[1] >= 5,
         }
@@ -288,8 +333,9 @@ class Smoke:
     def run(self):
         with self.apk.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        require(digest == APK_SHA256, f"Unexpected APK SHA-256: {digest}")
         self.report["apk_sha256"] = digest
+        require(digest == self.expected_sha256,
+                f"Unexpected APK SHA-256: expected {self.expected_sha256}, got {digest}")
         self.report["android_api"] = int(shell("getprop", "ro.build.version.sdk"))
         require(self.report["android_api"] in {31, 35, 36}, "Expected Android API 31, 35 or 36")
         require(shell("getprop", "ro.kernel.qemu") == "1", "Expected an Android emulator")
@@ -312,12 +358,20 @@ class Smoke:
         self.passed({"settings_launched": True, "webview_major": int(version[1])})
         shell("input", "keyevent", "KEYCODE_HOME")
         self.stage = "setup"
-        installed = adb("install", "--no-streaming", str(self.apk), timeout=300).decode().strip()
+        installed = adb("install", "--no-streaming", "-r", str(self.apk), timeout=300).decode().strip()
         require("Success" in installed, installed)
         info = shell("dumpsys", "package", PACKAGE)
         (self.out / "package.txt").write_text(info + "\n", encoding="utf-8")
-        require("versionName=12.2.0" in info and re.search(r"versionCode=3\b", info), "Wrong installed package version")
+        installed_name = re.search(r"^[ \t]*versionName=(\S+)[ \t\r]*$", info, re.MULTILINE)
+        installed_code = re.search(r"^[ \t]*versionCode=([0-9]+)(?:[ \t]|$)", info, re.MULTILINE)
+        self.report["version"] = installed_name[1] if installed_name else None
+        self.report["version_code"] = int(installed_code[1]) if installed_code else None
+        require(self.report["version"] == self.expected_version
+                and self.report["version_code"] == self.expected_version_code,
+                f"Wrong installed package version: expected {self.expected_version} "
+                f"({self.expected_version_code}), got {self.report['version']} ({self.report['version_code']})")
         require(not re.search(r"\bDEBUGGABLE\b", info), "Installed app is debuggable")
+        require(shell("pm", "clear", PACKAGE) == "Success", "Could not reset the test app to a fresh state")
         self.passed()
 
         self.stage = "online-launch-canvas"
@@ -381,7 +435,8 @@ class Smoke:
         paused, ollie = self.hold("ollie", find(menu, *START, button=True), controls)
         paused, left = self.hold("left", find(paused, "Сначала", button=True), controls)
         paused, right = self.hold("right", find(paused, "Сначала", button=True), controls)
-        input_evidence = {"ollie": ollie, "left": left, "right": right}
+        paused, grind = self.hold("grind", find(paused, "Сначала", button=True), controls)
+        input_evidence = {"ollie": ollie, "left": left, "right": right, "grind": grind}
         self.report["checks"][self.stage] = input_evidence
         if all(evidence["press_and_release_visible"] for evidence in input_evidence.values()):
             self.passed(input_evidence)
@@ -471,21 +526,47 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=Path("qa-results"))
+    release = parser.add_argument_group(
+        "release metadata", "Supply all four values together. The default refers to release 12.2.0 (version code 3)."
+    )
+    release.add_argument("--sha256", metavar="HEX", help="expected APK SHA-256 from the release metadata")
+    release.add_argument("--version", metavar="X.Y.Z", help="expected Android versionName")
+    release.add_argument("--version-code", metavar="N", help="expected positive Android versionCode")
+    release.add_argument("--source-sha", metavar="HEX", help="Git commit SHA of the source used to build the APK")
     args = parser.parse_args()
-    smoke = Smoke(args.apk, args.out)
+    metadata = args.sha256, args.version, args.version_code, args.source_sha
+    if all(value is None for value in metadata):
+        args.sha256, args.version, args.version_code, args.source_sha = DEFAULT_RELEASE
+    elif any(value is None for value in metadata):
+        parser.error("--sha256, --version, --version-code and --source-sha must be provided together")
+
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", args.sha256):
+        parser.error("--sha256 must be a 64-digit hexadecimal SHA-256")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version):
+        parser.error("--version must have the form X.Y.Z with numeric components")
+    if not re.fullmatch(r"[1-9][0-9]*", args.version_code):
+        parser.error("--version-code must be a positive decimal integer")
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", args.source_sha):
+        parser.error("--source-sha must be a 40-digit hexadecimal Git commit SHA")
+    args.sha256 = args.sha256.lower()
+    args.version_code = int(args.version_code)
+    args.source_sha = args.source_sha.lower()
+
+    smoke = Smoke(args)
     try:
         smoke.run()
-        smoke.report["result"] = "passed"
+        smoke.report["result"] = "needs_visual_review" if smoke.report.get("visual_review_required") else "passed"
     except Exception as error:
         smoke.report.update(result="failed", failed_stage=smoke.stage, error=str(error))
         print(f"FAIL {smoke.stage}: {error}", file=sys.stderr, flush=True)
-        try:
-            smoke.screenshot("failure")
-        except Exception as screenshot_error:
-            smoke.report["failure_screenshot_error"] = str(screenshot_error)
+        if smoke.logs_started:
+            try:
+                smoke.screenshot("failure")
+            except Exception as screenshot_error:
+                smoke.report["failure_screenshot_error"] = str(screenshot_error)
     finally:
         smoke.finish()
-    return 0 if smoke.report["result"] == "passed" else 1
+    return 0 if smoke.report["result"] == "passed" else 2 if smoke.report["result"] == "needs_visual_review" else 1
 
 
 if __name__ == "__main__":
