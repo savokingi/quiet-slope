@@ -59,7 +59,7 @@ export class CanvasRenderBudget {
     const gap = this.drawGapMs / this.draws;
     const saturated = cost > 23 && gap > 25;
     // Submission time can stay low when Canvas is bottlenecked on the GPU.
-    const severelyLate = late >= .8 && gap > 80;
+    const severelyLate = late >= .8 && gap > 45;
     const strained = late >= .45 && expensive || saturated || severelyLate;
     this.stableMs = late <= .1 && cost <= expected * .35 ? this.stableMs + this.windowMs : 0;
     this.clearWindow();

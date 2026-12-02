@@ -244,4 +244,6 @@ test('distinguishes stable 30 Hz from missed draws on a faster screen or severe 
     assert.deepEqual(changes, frame === 59 ? [.85] : []);
   }
   assert.deepEqual(sampleBudget(new CanvasRenderBudget(), 11, {rafMs: 166.7, renderMs: 2}), [.85]);
+  // GPU/compositor pressure can miss even a 30 Hz budget while JS submits cheaply.
+  assert.deepEqual(sampleBudget(new CanvasRenderBudget(), 36, {rafMs: 50, renderMs: 2}), [.85]);
 });
