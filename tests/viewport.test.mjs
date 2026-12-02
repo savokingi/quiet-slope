@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {bindGameViewport} from '../viewport.js';
+import {bindGameViewport, CanvasRenderBudget} from '../viewport.js';
 
 function setup({visual = {}, inner = {}, ratio = 3, animationFrame = true} = {}) {
   const win = Object.assign(new EventTarget(), inner, {
@@ -157,4 +157,91 @@ test('cancels scheduled work and removes listeners when destroyed', () => {
   binding.sync();
   flush();
   assert.equal(snapshots.length, 1);
+});
+
+test('bounds Canvas pixels and adjusts DPR without rewriting viewport layout', () => {
+  const {win, element, style, snapshots, binding} = setup({
+    visual: null,
+    inner: {innerWidth: 2560, innerHeight: 1440},
+    ratio: 2,
+  });
+  const baseDpr = Math.sqrt(3_000_000 / (2560 * 1440));
+  assert.equal(snapshots[0].dpr, baseDpr);
+  let styleWrites = 0;
+  element.style.setProperty = (key, value) => { styleWrites++; style.set(key, value); };
+  binding.setRenderScale(.85);
+  assert.equal(snapshots[1].dpr, baseDpr * .85);
+  binding.setRenderScale(.85);
+  binding.sync();
+  assert.equal(snapshots.length, 2);
+  assert.equal(styleWrites, 0);
+
+  Object.assign(win, {innerWidth: 8192, innerHeight: 8192});
+  binding.sync();
+  assert.equal(snapshots[2].dpr, Math.sqrt(3_000_000 / (8192 * 8192)));
+  assert.equal(styleWrites, 4);
+  binding.setRenderScale(.52);
+  assert.equal(snapshots.length, 3);
+  assert.equal(styleWrites, 4);
+
+  Object.assign(win, {innerWidth: 1440, innerHeight: 810, devicePixelRatio: .25});
+  binding.sync();
+  assert.equal(snapshots[3].dpr, .25);
+  binding.setRenderScale(1);
+  assert.equal(snapshots.length, 4);
+});
+
+function sampleBudget(budget, count, {rafMs, renderMs, renderGapMs = rafMs, drawInterval = 1000 / 60}) {
+  const changes = [];
+  for (let frame = 0; frame < count; frame++) {
+    const change = budget.observe({rafMs, renderMs, renderGapMs, drawInterval});
+    if (change !== undefined) changes.push(change);
+  }
+  return changes;
+}
+
+test('isolated stalls and suspension resets do not lower resolution', () => {
+  const budget = new CanvasRenderBudget();
+  assert.deepEqual(sampleBudget(budget, 40, {rafMs: 16.7, renderMs: 6}), []);
+  assert.deepEqual(sampleBudget(budget, 1, {rafMs: 130, renderMs: 44}), []);
+  assert.deepEqual(sampleBudget(budget, 90, {rafMs: 16.7, renderMs: 6}), []);
+  budget.reset();
+  assert.deepEqual(sampleBudget(budget, 40, {rafMs: 40, renderMs: 17}), []);
+  assert.deepEqual(sampleBudget(budget, 1, {rafMs: 3200, renderMs: 17}), []);
+  assert.deepEqual(sampleBudget(budget, 40, {rafMs: 40, renderMs: 17}), []);
+  budget.reset();
+  assert.deepEqual(sampleBudget(budget, 40, {rafMs: 40, renderMs: 17}), []);
+});
+
+test('consecutive 500 ms frames lower DPR while an isolated long gap is ignored', () => {
+  const budget = new CanvasRenderBudget();
+  assert.deepEqual(sampleBudget(budget, 1, {rafMs: 3200, renderMs: 2}), []);
+  assert.deepEqual(sampleBudget(budget, 150, {rafMs: 16.7, renderMs: 2}), []);
+  assert.deepEqual(sampleBudget(budget, 8, {rafMs: 500, renderMs: 2}), []);
+  assert.deepEqual(sampleBudget(budget, 1, {rafMs: 500, renderMs: 2}), [.85]);
+});
+
+test('sustained slow expensive frames lower DPR in steps and recovery needs eight steady seconds', () => {
+  const budget = new CanvasRenderBudget();
+  const slow = {rafMs: 40, renderMs: 17};
+  const healthy = {rafMs: 16.7, renderMs: 4};
+  assert.deepEqual(sampleBudget(budget, 44, slow), []);
+  assert.deepEqual(sampleBudget(budget, 1, slow), [.85]);
+  assert.deepEqual(sampleBudget(budget, 45, slow), [.72]);
+  assert.deepEqual(sampleBudget(budget, 430, healthy), []);
+  assert.deepEqual(sampleBudget(budget, 110, healthy), [.85]);
+  assert.deepEqual(sampleBudget(budget, 540, healthy), [1]);
+});
+
+test('distinguishes stable 30 Hz from missed draws on a faster screen or severe GPU delay', () => {
+  const regular = {rafMs: 1000 / 30, renderMs: 9};
+  assert.deepEqual(sampleBudget(new CanvasRenderBudget(), 180, regular), []);
+
+  const jitter = new CanvasRenderBudget();
+  for (let frame = 0; frame < 60; frame++) {
+    assert.deepEqual(sampleBudget(jitter, 1, {rafMs: 8.3}), []);
+    const changes = sampleBudget(jitter, 1, {rafMs: 22, renderMs: 10, renderGapMs: 30.3});
+    assert.deepEqual(changes, frame === 59 ? [.85] : []);
+  }
+  assert.deepEqual(sampleBudget(new CanvasRenderBudget(), 11, {rafMs: 166.7, renderMs: 2}), [.85]);
 });

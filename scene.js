@@ -11,6 +11,10 @@ const sceneRandom = (seed) => { const v = Math.sin(seed * 127.1 + 311.7) * 43758
 const FOREST_TILE_SIZE=1024;
 const FOREST_TILE_PADDING=2;
 const FOREST_RASTER_PIXEL_BUDGET=6*1024*1024;
+const FOREST_SOLID_DEPTH=148;
+const FOREST_RASTER_TOPS = [170, 240, 350, 540];
+const FOREST_BASELINES = [.49, .59, .73, .94, 1.13];
+const FOREST_SPEEDS = [.025, .075, .18, .37, .7];
 const SCENE_PALETTES = {
   day: {
     sky: ['#71c5d9', '#b7e5e7', '#e4f1e4'],
@@ -32,6 +36,25 @@ function sceneRgb(color) { return [1, 3, 5].map(i => parseInt(color.slice(i, i +
 function sceneColor(a, b, t) { const x = sceneRgb(a), y = sceneRgb(b); return `rgb(${x.map((v, i) => Math.round(sceneMix(v, y[i], t))).join(',')})`; }
 function sceneRgba(rgb, alpha) { return `rgba(${rgb.map(Math.round).join(',')},${alpha})`; }
 
+function clipPolygonEdge(points, axis, edge, side) {
+  const inside = point => (point[axis] - edge) * side >= 0;
+  if (points.every(inside)) return points;
+  const clipped = [];
+  let start = points.at(-1);
+  for (const end of points) {
+    const endInside = inside(end);
+    if (inside(start) !== endInside) {
+      const t = (edge - start[axis]) / (end[axis] - start[axis]);
+      const intersection = [sceneMix(start[0], end[0], t), sceneMix(start[1], end[1], t)];
+      intersection[axis] = edge;
+      clipped.push(intersection);
+    }
+    if (endInside) clipped.push(end);
+    start = end;
+  }
+  return clipped;
+}
+
 export class SnowScene {
   constructor(context, { Path2D: Path = globalThis.Path2D, reducedMotion = false, createCanvas } = {}) {
     this.ctx = context; this.Path = Path; this.reducedMotion = reducedMotion;
@@ -50,10 +73,11 @@ export class SnowScene {
   }
 
   resize(width, height, dpr = 1) {
+    const geometryChanged=width!==this.width||height!==this.height;
     this.width = width; this.height = height; this.dpr = dpr;
     this.scale = sceneClamp(height * .091, 47, 67);
     if (width < height) this.scale = Math.min(this.scale, 62);
-    this.ready = false;
+    if(geometryChanged)this.ready = false;
   }
 
   palette(value) {
@@ -138,36 +162,44 @@ export class SnowScene {
     while (this.traces.length && this.traces[0].life <= 0) this.traces.shift();
     const palette = this.palette(skyValue);
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.drawSky(palette, clock);
-    this.drawWoodland(palette, route);
+    const woodland = this.woodlandPlacement();
+    this.drawSky(palette, woodland.skyBottom);
+    this.drawWoodland(palette, route, woodland);
     this.drawGround(palette, physics);
     this.drawLight(palette, .12);
     if(ghost)this.drawGhost(palette,physics,ghost);
     drawCourseObstacles(c,{items:physics.obstaclesBetween(this.x-5,this.x+this.width/this.scale+5),sx:x=>this.sx(x),sy:y=>this.sy(y),scale:this.scale,palette,physics});
     this.drawSnow(palette);
-    const snowCover=this.captureNoseSnow(physics);
-    this.drawRider(palette, physics, clock,outfit);
-    this.coverBuriedNose(snowCover,physics);
+    this.drawRider(palette, physics, clock,outfit,this.snowOcclusionPatch(physics));
     this.drawWeather(palette, clock, physics.time, state);
     if(!this.reducedMotion&&this.crashFlash>.001){c.fillStyle=`rgba(250,245,226,${this.crashFlash})`;c.fillRect(0,0,this.width,this.height);}
     this.x=cameraX;this.y=cameraY;
-    return { riderHeight: Math.round((2.085 - .4 * this.poseCrouch) * this.scale), ink: palette.ink, night: palette.night, offsets: [.025,.075,.18,.37,.7].map(speed => (this.x * this.scale * speed).toFixed(1)) };
+    return { riderHeight: Math.round((2.085 - .4 * this.poseCrouch) * this.scale), ink: palette.ink, night: palette.night, offsets: FOREST_SPEEDS.map(speed => (this.x * this.scale * speed).toFixed(1)) };
   }
 
-  drawSky(palette, clock) {
+  drawSky(palette, bottom = this.height) {
     const c = this.ctx, w = this.width, h = this.height;
+    if (bottom <= 0) return;
     const sky = c.createLinearGradient(0, 0, w * .15, h);
     sky.addColorStop(0, palette.sky[0]); sky.addColorStop(.5, palette.sky[1]); sky.addColorStop(1, palette.sky[2]);
-    c.fillStyle = sky; c.fillRect(0, 0, w, h);
+    c.fillStyle = sky; c.fillRect(0, 0, w, bottom);
     if (palette.night > .02) {
       c.fillStyle = '#e8f1f7';
-      for (let i = 0; i < 65; i++) { c.globalAlpha = palette.night * (.25 + sceneRandom(i + 15) * .55); const size = .55 + sceneRandom(i + 77); c.fillRect(sceneRandom(i + 71) * w, sceneRandom(i + 18) * h * .6, size, size); }
+      for (let i = 0; i < 65; i++) {
+        const y = sceneRandom(i + 18) * h * .6;
+        if (y >= bottom) continue;
+        c.globalAlpha = palette.night * (.25 + sceneRandom(i + 15) * .55);
+        const size = .55 + sceneRandom(i + 77);
+        c.fillRect(sceneRandom(i + 71) * w, y, size, size);
+      }
       c.globalAlpha = 1;
     }
-    const glow = c.createRadialGradient(w * .8, h * .5, 0, w * .8, h * .5, Math.max(w * .6, h));
+    const radius = Math.max(w * .6, h);
+    const glow = c.createRadialGradient(w * .8, h * .5, 0, w * .8, h * .5, radius);
     glow.addColorStop(0, sceneRgba(palette.light, .88 * palette.sun));
     glow.addColorStop(.32, sceneRgba(palette.light, .31 * palette.sun)); glow.addColorStop(1, sceneRgba(palette.light, 0));
-    c.fillStyle = glow; c.fillRect(0, 0, w, h);
+    const left = Math.floor(Math.max(0, w * .8 - radius));
+    c.fillStyle = glow; c.fillRect(left, 0, w - left, bottom);
   }
 
   ridge(x, id, route) {
@@ -264,33 +296,51 @@ export class SnowScene {
     return path;
   }
 
-  drawWoodland(palette, route) {
+  woodlandPlacement() {
+    const h = this.height, vertical = h / 720;
+    const layers = [];
+    let bottom = h;
+    for (let id = FOREST_SPEEDS.length - 1; id >= 0; id--) {
+      const speed = FOREST_SPEEDS[id];
+      const baseline = h * FOREST_BASELINES[id] - this.elevation * this.scale * speed * .8;
+      const solidFrom = Math.max(0, baseline + FOREST_SOLID_DEPTH * vertical);
+      layers[id] = { baseline, solidFrom, bottom };
+      // Round past the antialiased edge before dropping anything it covers.
+      bottom = Math.min(bottom, Math.ceil(solidFrom) + 1);
+    }
+    return { layers, skyBottom: bottom };
+  }
+
+  drawWoodland(palette, route, placement = this.woodlandPlacement()) {
     const c = this.ctx, w = this.width, h = this.height, vertical = h / 720;
-    const base = [.49,.59,.73,.94,1.13], speed = [.025,.075,.18,.37,.7];
+    const hazeTop = Math.floor(h * .3);
     const visible=new Set();
-    for (let id = 0; id < 5; id++) {
-      const offset = this.x * this.scale * speed[id], first = Math.floor(offset / FOREST_TILE_SIZE), last = Math.floor((offset + w) / FOREST_TILE_SIZE);
-      const elevation = this.elevation * this.scale * speed[id] * .8;
-      const baseline=h*base[id]-elevation;
+    for (let id = 0; id < FOREST_SPEEDS.length; id++) {
+      const { baseline, solidFrom, bottom } = placement.layers[id];
+      const offset = this.x * this.scale * FOREST_SPEEDS[id], first = Math.floor(offset / FOREST_TILE_SIZE), last = Math.floor((offset + w) / FOREST_TILE_SIZE);
       c.fillStyle = palette.forest[id];
       if(id===4){
         // A few tall trunks are cheaper as one path, with no bitmap top to clip.
         c.save();c.translate(first*FOREST_TILE_SIZE-offset,baseline);c.scale(1,vertical);
         c.fill(this.forestPath(first,id,route,last-first+1));c.restore();
-      }else for (let tile = first; tile <= last; tile++) {
-        visible.add(`${route}:${id}:${tile}`);
-        const raster=this.forestRaster(tile,id,route,palette.forest[id]);
-        c.drawImage(raster.canvas,FOREST_TILE_PADDING,0,FOREST_TILE_SIZE,raster.height,
-          tile*FOREST_TILE_SIZE-offset,baseline-raster.top*vertical,FOREST_TILE_SIZE,raster.height*vertical);
+      } else {
+        const top = baseline - FOREST_RASTER_TOPS[id] * vertical;
+        const rows = Math.ceil((Math.min(bottom, Math.ceil(solidFrom) + 1) - top) / vertical);
+        for (let tile = first; rows > 0 && tile <= last; tile++) {
+          visible.add(`${route}:${id}:${tile}`);
+          const raster = this.forestRaster(tile,id,route,palette.forest[id]);
+          const height = Math.min(rows, raster.height);
+          c.drawImage(raster.canvas,FOREST_TILE_PADDING,0,FOREST_TILE_SIZE,height,
+            tile*FOREST_TILE_SIZE-offset,top,FOREST_TILE_SIZE,height*vertical);
+        }
       }
       // The ridge is opaque here. Continue it below the cached image instead
       // of exposing its horizontal bottom edge when the camera changes height.
-      const solidFrom=Math.max(0,baseline+148*vertical);
-      if(solidFrom<h)c.fillRect(0,solidFrom,w,h-solidFrom+1);
-      if (id < 4) {
+      if(solidFrom<bottom)c.fillRect(0,solidFrom,w,bottom-solidFrom+1);
+      if (id < 4 && bottom > hazeTop) {
         const haze = c.createLinearGradient(0, h * .3, 0, h * .95);
         haze.addColorStop(0, sceneRgba(palette.mist, 0)); haze.addColorStop(.6, sceneRgba(palette.mist, .045 + id * .008)); haze.addColorStop(1, sceneRgba(palette.mist, .09));
-        c.fillStyle = haze; c.fillRect(0, 0, w, h);
+        c.fillStyle = haze; c.fillRect(0, hazeTop, w, bottom - hazeTop);
       }
     }
     this.trimForestRasters(visible);
@@ -300,7 +350,7 @@ export class SnowScene {
   forestRaster(tile,id,route,color){
     const key=`${route}:${id}:${tile}`;let value=this.rasters.get(key);
     if(!value){
-      const top=[170,240,350,540][id],height=top+150;
+      const top=FOREST_RASTER_TOPS[id],height=top+150;
       const canvas=this.makeCanvas(FOREST_TILE_SIZE+2*FOREST_TILE_PADDING,height),tc=canvas.getContext('2d');
       tc.save();tc.translate(FOREST_TILE_PADDING,top);tc.fillStyle=color;tc.fill(this.forestPath(tile,id,route));tc.restore();
       value={canvas,top,height,color};
@@ -328,9 +378,11 @@ export class SnowScene {
 
   drawLight(palette, strength) {
     const c = this.ctx, w = this.width, h = this.height;
-    const halo = c.createRadialGradient(w * .83, h * .57, h * .04, w * .83, h * .57, Math.max(w * .65, h * .8));
+    const radius = Math.max(w * .65, h * .8);
+    const halo = c.createRadialGradient(w * .83, h * .57, h * .04, w * .83, h * .57, radius);
     halo.addColorStop(0, sceneRgba(palette.light, strength * palette.sun)); halo.addColorStop(.45, sceneRgba(palette.light, strength * .45 * palette.sun)); halo.addColorStop(1, sceneRgba(palette.light, 0));
-    c.fillStyle = halo; c.fillRect(0, 0, w, h);
+    const left = Math.floor(Math.max(0, w * .83 - radius));
+    c.fillStyle = halo; c.fillRect(left, 0, w - left, h);
   }
 
   drawGround(palette, physics) {
@@ -354,20 +406,22 @@ export class SnowScene {
     drawSnowboarder(c,{pose,ink:palette.rider,outfit:ghost.outfit});c.restore();
   }
 
-  drawRider(palette, physics, clock,outfit) {
+  drawRider(palette, physics, clock,outfit,snowPatch) {
     const c=this.ctx,p=physics.p;
     if(physics.crashMotion){
       c.save();this.clipAboveSnow(physics);
       c.translate(-this.x*this.scale,-this.y*this.scale);c.scale(this.scale,this.scale);
       drawCrashSnowboarder(c,{motion:physics.crashMotion,ink:palette.rider,outfit});c.restore();return;
     }
-    c.save();c.translate(this.sx(p.x),this.sy(p.y));c.rotate(p.angle);c.scale(this.scale,this.scale);
+    c.save();
+    if(snowPatch)this.clipBuriedSnow(snowPatch,physics);
+    c.translate(this.sx(p.x),this.sy(p.y));c.rotate(p.angle);c.scale(this.scale,this.scale);
     drawSnowboarder(c,{pose:p.riderPose,crouch:this.poseCrouch,lean:this.poseLean,air:!p.grounded,speed:p.vx,clock,
       charge:physics.jumpCharge,grab:p.grab,impact:this.landing,ink:palette.rider,light:palette.light,boardGeometry:BOARD_GEOMETRY,outfit});
     c.restore();
   }
 
-  captureNoseSnow(physics) {
+  snowOcclusionPatch(physics) {
     const p=physics.p;
     if(physics.crashMotion||!p.grounded||Math.max(p.snowSink,p.noseSink)<.003||Math.cos(p.angle)<.3)return null;
     const from=p.x+(p.snowSink>.003?-1.12:.10),to=p.x+BOARD_GEOMETRY.halfLength*Math.cos(p.angle)+.18;
@@ -376,27 +430,32 @@ export class SnowScene {
     const bottom=Math.min(this.height,Math.ceil(Math.max(this.sy(physics.terrain(from).y),this.sy(physics.terrain(to).y))+.65*this.scale));
     const width=right-left,height=bottom-top;
     if(width<=0||height<=0)return null;
-    const pixelWidth=Math.ceil(width*this.dpr),pixelHeight=Math.ceil(height*this.dpr);
-    if(!this.snowCover)this.snowCover=this.makeCanvas(pixelWidth,pixelHeight);
-    if(this.snowCover.width!==pixelWidth)this.snowCover.width=pixelWidth;
-    if(this.snowCover.height!==pixelHeight)this.snowCover.height=pixelHeight;
-    const c=this.snowCover.getContext('2d');
-    c.clearRect(0,0,pixelWidth,pixelHeight);
-    c.drawImage(this.ctx.canvas,left*this.dpr,top*this.dpr,pixelWidth,pixelHeight,0,0,pixelWidth,pixelHeight);
     return {from,to,left,top,width,height,bottom};
   }
 
-  coverBuriedNose(patch,physics) {
-    if(!patch)return;
-    const c=this.ctx;
-    c.save();c.beginPath();
-    for(let i=0;i<=16;i++){
-      const x=patch.from+(patch.to-patch.from)*i/16,y=physics.terrain(x).y;
-      if(i===0)c.moveTo(this.sx(x),this.sy(y));else c.lineTo(this.sx(x),this.sy(y));
+  clipBuriedSnow(patch,physics) {
+    const right = patch.left + patch.width;
+    let hole = [];
+    for (let i = 0; i <= 16; i++) {
+      const x = sceneMix(patch.from, patch.to, i / 16);
+      hole.push([this.sx(x), this.sy(physics.terrain(x).y)]);
     }
-    c.lineTo(patch.left+patch.width,patch.bottom);c.lineTo(patch.left,patch.bottom);c.closePath();c.clip();
-    c.drawImage(this.snowCover,0,0,this.snowCover.width,this.snowCover.height,patch.left,patch.top,patch.width,patch.height);
-    c.restore();
+    hole.push([right, patch.bottom], [patch.left, patch.bottom]);
+    // The old snow overlay only covered this rectangle. Terrain between the
+    // endpoints can rise above its top or fall below its bottom.
+    hole = clipPolygonEdge(hole, 0, patch.left, 1);
+    hole = clipPolygonEdge(hole, 0, right, -1);
+    hole = clipPolygonEdge(hole, 1, patch.top, 1);
+    hole = clipPolygonEdge(hole, 1, patch.bottom, -1);
+    if (hole.length < 3) return;
+
+    const c = this.ctx;
+    c.beginPath();
+    c.rect(0, 0, this.width, this.height);
+    c.moveTo(...hole[0]);
+    for (let i = 1; i < hole.length; i++) c.lineTo(...hole[i]);
+    c.closePath();
+    c.clip('evenodd');
   }
 
   burst(player, count, power,physics) {

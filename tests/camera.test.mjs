@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import {SnowPhysics} from '../physics.js';
 import {SnowScene} from '../scene.js';
 
+test('adaptive raster density preserves the current camera position',()=>{
+  const physics=new SnowPhysics({hazards:false}),camera=new SnowScene(null);
+  camera.resize(844,390,2);camera.camera(1/60,physics,'playing');
+  const position={x:camera.x,y:camera.y,elevation:camera.elevation};
+  assert.equal(camera.ready,true);
+  camera.resize(844,390,1.44);
+  assert.equal(camera.ready,true);
+  assert.deepEqual({x:camera.x,y:camera.y,elevation:camera.elevation},position);
+  camera.resize(390,844,1.44);
+  assert.equal(camera.ready,false);
+});
+
 test('the camera keeps the snow in view during an ollie',()=>{
   const p=new SnowPhysics({hazards:false,seed:214}),camera=new SnowScene(null);camera.resize(844,390,1);
   camera.camera(1/60,p,'playing');p.update(1/120,{jumpPressed:true});

@@ -11,7 +11,7 @@ class RecordedPath {
 }
 function recordingContext(){
   const ops=[];const c={ops,fillStyle:'',globalCompositeOperation:'source-over'};
-  for(const method of ['save','restore','translate','scale','fill','fillRect','drawImage','clearRect']){
+  for(const method of ['save','restore','translate','scale','fill','fillRect','drawImage','clearRect','beginPath','rect','moveTo','lineTo','closePath','clip']){
     c[method]=(...args)=>ops.push({method,args,color:c.fillStyle,composite:c.globalCompositeOperation});
   }
   c.createLinearGradient=c.createRadialGradient=()=>({addColorStop(){}});
@@ -54,14 +54,64 @@ test('tall foreground trees use one uncropped vector span and retain their upper
   assert.ok(context.ops.filter(op=>op.method==='drawImage').every(op=>op.args.length===9&&op.args[1]===2&&op.args[3]===1024));
 });
 
-test('each ridge continues opaquely below the raster instead of exposing a horizontal cut',()=>{
-  const {scene,context}=fixture(320,240);scene.elevation=15;const palette=scene.palette(1);
-  scene.drawWoodland(palette,'pass');
-  for(const color of palette.forest.slice(0,4)){
-    const fill=context.ops.find(op=>op.method==='fillRect'&&op.color===color);
+test('ridge fills continue below cropped tiles and overlap the next opaque layer',()=>{
+  const {scene,context}=fixture(320,240);
+  const palette=scene.palette(1),placement=scene.woodlandPlacement();
+  scene.drawSky(palette,placement.skyBottom);
+  scene.drawWoodland(palette,'pass',placement);
+  const sky=context.ops.find(op=>op.method==='fillRect');
+  assert.equal(sky.args[3],placement.skyBottom);
+  assert.ok(placement.skyBottom<scene.height);
+  for(let id=0;id<3;id++){
+    const color=palette.forest[id],fill=context.ops.find(op=>op.method==='fillRect'&&op.color===color);
+    const tiles=context.ops.filter(op=>op.method==='drawImage'&&op.color===color);
     assert.ok(fill);assert.equal(fill.args[0],0);assert.equal(fill.args[2],320);
-    assert.ok(fill.args[1]+fill.args[3]>240);
+    assert.ok(tiles.length);
+    for(const {args} of tiles){
+      assert.ok(args[6]+args[8]>=fill.args[1]);
+      assert.ok(args[4]<=args[0].height);
+    }
+    const next=Math.min(scene.height,placement.layers[id+1].solidFrom);
+    assert.ok(fill.args[1]+fill.args[3]>next);
   }
+});
+
+test('an opaque foreground bounds all deeper passes even when camera elevation changes',()=>{
+  const {scene,context}=fixture(320,240);scene.elevation=15;
+  const palette=scene.palette(1),placement=scene.woodlandPlacement();
+  scene.drawSky(palette,placement.skyBottom);
+  scene.drawWoodland(palette,'pass',placement);
+  assert.deepEqual(placement.layers.slice(0,4).map(layer=>layer.bottom),[1,1,1,1]);
+  const fills=context.ops.filter(op=>op.method==='fillRect');
+  assert.ok(fills.some(op=>op.color===palette.forest[4]&&op.args[1]===0&&op.args[3]>=240));
+  assert.ok(fills.filter(op=>palette.forest.slice(0,4).includes(op.color)).every(op=>op.args[1]+op.args[3]<=2));
+  for(const {args} of context.ops.filter(op=>op.method==='drawImage')) {
+    assert.ok(args[6]+args[8]<=1+scene.height/720);
+  }
+});
+
+test('cropped trees preserve the five parallax speeds and aligned neighbouring tile edges',()=>{
+  const {scene,context}=fixture();
+  const palette=scene.palette(1);
+  const offsets=[.025,.075,.18,.37,.7].map(speed=>100*speed);
+  scene.drawWoodland(palette,'forest');
+  const initial=context.ops.slice();
+  scene.x+=100/scene.scale;scene.drawWoodland(palette,'forest');
+  const moved=context.ops.slice(initial.length);
+  for(let id=0;id<4;id++){
+    const tiles=moved.filter(op=>op.method==='drawImage'&&op.color===palette.forest[id]);
+    const origin=initial.find(op=>op.method==='drawImage'&&op.color===palette.forest[id]);
+    assert.ok(origin&&tiles.length);
+    assert.ok(Math.abs(origin.args[5]-tiles[0].args[5]-offsets[id])<1e-8);
+  }
+  const translate=ops=>ops.find(op=>op.method==='translate').args[0];
+  assert.ok(Math.abs(translate(initial)-translate(moved)-offsets[4])<1e-8);
+  scene.x=1020/(scene.scale*.025);context.ops.length=0;
+  scene.drawWoodland(palette,'forest');
+  const tiles=context.ops.filter(op=>op.method==='drawImage'&&op.color===palette.forest[0]);
+  assert.equal(tiles.length,2);
+  assert.equal(tiles[0].args[5]+tiles[0].args[7],tiles[1].args[5]);
+  assert.equal(tiles[0].args[4],tiles[1].args[4]);
 });
 
 test('cache eviction frees cold bitmap stores and protects every currently visible tile',()=>{
@@ -80,4 +130,43 @@ test('cache eviction frees cold bitmap stores and protects every currently visib
   const wide=fixture(7000,390);wide.scene.drawWoodland(wide.scene.palette(1),'forest');
   const count=wide.made.length;wide.scene.drawWoodland(wide.scene.palette(1),'forest');
   assert.equal(wide.made.length,count);
+});
+
+test('powder occlusion matches the old rectangular overlay on a crest near the viewport edge',()=>{
+  const {scene,context}=fixture(320,240);
+  scene.x=-.8;
+  scene.y=1.1;
+  const physics={p:{x:0,angle:0,grounded:true,snowSink:.12,noseSink:.15},terrain:x=>({y:2+x*x})};
+  const patch=scene.snowOcclusionPatch(physics);
+  assert.ok(patch);
+  assert.equal(patch.left,0);
+  const right=patch.left+patch.width;
+  const previousOutline=Array.from({length:17},(_,index)=>{
+    const x=patch.from+(patch.to-patch.from)*index/16;
+    return [scene.sx(x),scene.sy(physics.terrain(x).y)];
+  });
+  previousOutline.push([right,patch.bottom],[patch.left,patch.bottom]);
+  assert.ok(previousOutline.some(([x,y])=>x>0&&x<right&&y<patch.top));
+  assert.ok(previousOutline.some(([x])=>x<0));
+
+  scene.clipBuriedSnow(patch,physics);
+  const hole=context.ops.filter(op=>op.method==='moveTo'||op.method==='lineTo').map(op=>op.args);
+  assert.deepEqual(context.ops.find(op=>op.method==='clip').args,['evenodd']);
+  assert.ok(hole.some(([x,y])=>x>0&&x<right&&y===patch.top));
+  assert.ok(hole.every(([x,y])=>x>=patch.left&&x<=right&&y>=patch.top&&y<=patch.bottom));
+
+  const contains=(outline,x,y)=> {
+    let contained=false;
+    for(let i=0;i<outline.length;i++){
+      const [x0,y0]=outline[i],[x1,y1]=outline[(i+1)%outline.length];
+      if((y0>y)!==(y1>y)&&x<x0+(x1-x0)*(y-y0)/(y1-y0))contained=!contained;
+    }
+    return contained;
+  };
+  for(let y=.5;y<patch.bottom+2;y++) {
+    for(let x=.5;x<right+2;x++) {
+      const oldOverlay=x<right&&y>=patch.top&&y<patch.bottom&&contains(previousOutline,x,y);
+      assert.equal(contains(hole,x,y),oldOverlay,`visibility differs at ${x}, ${y}`);
+    }
+  }
 });

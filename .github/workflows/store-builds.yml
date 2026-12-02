@@ -60,7 +60,7 @@ jobs:
           check_manifest() {
             local badging
             badging=$("$aapt" dump badging "$1")
-            grep -F "package: name='$2' versionCode='6' versionName='$version'" <<< "$badging"
+            grep -F "package: name='$2' versionCode='7' versionName='$version'" <<< "$badging"
             grep -Fx "application-label:'Snowboard Xtreme'" <<< "$badging"
           }
           check_manifest "$debug_apk" com.savokingi.quietslope.debug
